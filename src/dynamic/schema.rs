@@ -1,4 +1,9 @@
-use std::{any::Any, collections::HashMap, fmt::Debug, sync::Arc};
+use std::{
+    any::Any,
+    collections::{HashMap, HashSet},
+    fmt::Debug,
+    sync::Arc,
+};
 
 use async_graphql_parser::types::OperationType;
 use futures_util::{StreamExt, TryFutureExt, stream::BoxStream};
@@ -232,12 +237,30 @@ impl SchemaBuilder {
             registry.create_federation_types();
 
             // create _Entity type
+            // Federation v2.0 interface-key semantics: `_Entity` union members
+            // are OBJECTS only. A keyed interface is never a member itself; it
+            // makes its implementing objects entities.
+            let keyed_interfaces: HashSet<&str> = self
+                .types
+                .values()
+                .filter_map(|ty| match ty {
+                    Type::Interface(interface) if interface.is_entity() => {
+                        Some(interface.type_name())
+                    }
+                    _ => None,
+                })
+                .collect();
             let entity = self
                 .types
                 .values()
                 .filter(|ty| match ty {
-                    Type::Object(obj) => obj.is_entity(),
-                    Type::Interface(interface) => interface.is_entity(),
+                    Type::Object(obj) => {
+                        obj.is_entity()
+                            || obj
+                                .implements
+                                .iter()
+                                .any(|interface| keyed_interfaces.contains(interface.as_str()))
+                    }
                     _ => false,
                 })
                 .fold(Union::new("_Entity"), |entity, ty| {

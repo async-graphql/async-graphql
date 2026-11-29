@@ -1501,21 +1501,39 @@ impl Registry {
     ///
     /// [Reference](https://www.apollographql.com/docs/federation/federation-spec/#resolve-requests-for-entities).
     fn create_entity_type_and_root_field(&mut self) {
+        // Federation v2.0 interface-key semantics: `_Entity` union members are
+        // OBJECTS only. A keyed interface is never a member itself; it makes
+        // its implementing objects entities.
+        let keyed_interfaces: HashSet<&str> = self
+            .types
+            .iter()
+            .filter_map(|(name, ty)| match ty {
+                MetaType::Interface {
+                    keys: Some(keys), ..
+                } if !keys.is_empty() => Some(name.as_str()),
+                _ => None,
+            })
+            .collect();
+
         let possible_types: IndexSet<String> = self
             .types
             .values()
             .filter_map(|ty| match ty {
                 MetaType::Object {
                     name,
-                    keys: Some(keys),
+                    keys,
                     resolvable: true,
                     ..
-                } if !keys.is_empty() => Some(name.clone()),
-                MetaType::Interface {
-                    name,
-                    keys: Some(keys),
-                    ..
-                } if !keys.is_empty() => Some(name.clone()),
+                } => {
+                    let has_own_key = keys.as_ref().is_some_and(|keys| !keys.is_empty());
+                    let implements_keyed_interface =
+                        self.implements.get(name).is_some_and(|interfaces| {
+                            interfaces
+                                .iter()
+                                .any(|interface| keyed_interfaces.contains(interface.as_str()))
+                        });
+                    (has_own_key || implements_keyed_interface).then(|| name.clone())
+                }
                 _ => None,
             })
             .collect();
