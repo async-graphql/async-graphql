@@ -193,11 +193,11 @@ impl Registry {
             writeln!(sdl, "extend schema @link(").ok();
             writeln!(
                 sdl,
-                "{}url: \"https://specs.apollo.dev/federation/v2.5\",",
+                "{}url: \"https://specs.apollo.dev/federation/v2.0\",",
                 tab(&options)
             )
             .ok();
-            writeln!(sdl, "{}import: [\"@key\", \"@tag\", \"@shareable\", \"@inaccessible\", \"@override\", \"@external\", \"@provides\", \"@requires\", \"@composeDirective\", \"@interfaceObject\", \"@requiresScopes\"]", tab(&options)).ok();
+            writeln!(sdl, "{}import: [\"@key\"]", tab(&options)).ok();
             writeln!(sdl, ")").ok();
 
             if options.compose_directive {
@@ -837,8 +837,8 @@ mod tests {
     fn test_compose_directive_dsl() {
         let expected = r#"directive @custom_type_directive on FIELD_DEFINITION
 extend schema @link(
-	url: "https://specs.apollo.dev/federation/v2.5",
-	import: ["@key", "@tag", "@shareable", "@inaccessible", "@override", "@external", "@provides", "@requires", "@composeDirective", "@interfaceObject", "@requiresScopes"]
+	url: "https://specs.apollo.dev/federation/v2.0",
+	import: ["@key"]
 )
 
 extend schema @link(
