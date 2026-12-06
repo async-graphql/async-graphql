@@ -636,7 +636,7 @@ mod tests {
             .field(Field::new(
                 "valueObj",
                 TypeRef::named_nn(myobj.type_name()),
-                |_| FieldFuture::new(async { Ok(Some(FieldValue::NULL)) }),
+                |_| FieldFuture::new(async { Ok(Some(FieldValue::value(value!({})))) }),
             ));
         let schema = Schema::build("Query", None, None)
             .register(query)
@@ -724,7 +724,7 @@ mod tests {
         let query = Object::new("Query").field(Field::new(
             "valueObj",
             TypeRef::named_nn(myobj.type_name()),
-            |_| FieldFuture::new(async { Ok(Some(Value::Null)) }),
+            |_| FieldFuture::new(async { Ok(Some(FieldValue::value(value!({})))) }),
         ));
         let schema = Schema::build("Query", None, None)
             .register(query)
@@ -764,7 +764,7 @@ mod tests {
         let query = Object::new("Query").field(Field::new(
             "valueObj",
             TypeRef::named_nn(myobj.type_name()),
-            |_| FieldFuture::new(async { Ok(Some(FieldValue::NULL)) }),
+            |_| FieldFuture::new(async { Ok(Some(FieldValue::value(value!({})))) }),
         ));
         let schema = Schema::build("Query", None, None)
             .register(query)
@@ -1357,7 +1357,7 @@ mod tests {
         let query = Object::new("Query").field(Field::new(
             "valueObj",
             TypeRef::named_nn(myobj.type_name()),
-            |_| FieldFuture::new(async { Ok(Some(FieldValue::NULL)) }),
+            |_| FieldFuture::new(async { Ok(Some(FieldValue::value(value!({})))) }),
         ));
 
         // @mydir allows FIELD, not FIELD_DEFINITION
@@ -1535,5 +1535,52 @@ mod tests {
         let directives = &schema.registry().directives;
         let dir = directives.get("withargs").unwrap();
         assert!(dir.args.contains_key("reason"));
+    }
+
+    #[tokio::test]
+    async fn nullable_object_list_item_null_renders_null() {
+        let row = Object::new("Row").field(Field::new(
+            "id",
+            TypeRef::named_nn(TypeRef::INT),
+            |ctx| {
+                FieldFuture::new(async move {
+                    let Some(Value::Object(map)) = ctx.parent_value.as_value() else {
+                        return Ok(Some(FieldValue::NULL));
+                    };
+                    Ok(map.get("id").cloned().map(FieldValue::value))
+                })
+            },
+        ));
+
+        let query = Object::new("Query").field(Field::new(
+            "rows",
+            TypeRef::named_list_nn("Row"),
+            |_| {
+                FieldFuture::new(async move {
+                    Ok(Some(FieldValue::list(vec![
+                        FieldValue::value(value!({ "id": 1 })),
+                        FieldValue::NULL,
+                    ])))
+                })
+            },
+        ));
+
+        let schema = Schema::build("Query", None, None)
+            .register(query)
+            .register(row)
+            .finish()
+            .unwrap();
+
+        assert_eq!(
+            schema
+                .execute("{ rows { id } }")
+                .await
+                .into_result()
+                .unwrap()
+                .data,
+            value!({
+                "rows": [{ "id": 1 }, null],
+            })
+        );
     }
 }

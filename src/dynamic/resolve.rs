@@ -422,6 +422,12 @@ pub(crate) fn resolve<'a>(
             }
             (TypeRef::Named(_), None) => Ok(None),
 
+            (TypeRef::NonNull(_), Some(FieldValue(FieldValueInner::Value(Value::Null)))) => {
+                Err(ctx.set_error_path(
+                    Error::new("internal: non-null types require a return value")
+                        .into_server_error(ctx.item.pos),
+                ))
+            }
             (TypeRef::NonNull(type_ref), Some(value)) => {
                 resolve(schema, ctx, type_ref, Some(value)).await
             }
@@ -514,6 +520,7 @@ async fn resolve_value(
             .into_server_error(ctx.item.pos),
         )),
 
+        (Type::Object(_), FieldValueInner::Value(Value::Null)) => Ok(Some(Value::Null)),
         (Type::Object(object), _) => {
             resolve_container(
                 schema,
@@ -551,6 +558,7 @@ async fn resolve_value(
             }
             Ok(Some(Value::Enum(Name::new(name))))
         }
+        (Type::Enum(_), FieldValueInner::Value(Value::Null)) => Ok(Some(Value::Null)),
         (Type::Enum(e), _) => Err(ctx.set_error_path(
             Error::new(format!("internal: invalid item for enum \"{}\"", e.name))
                 .into_server_error(ctx.item.pos),
