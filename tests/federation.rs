@@ -1189,3 +1189,151 @@ pub async fn test_unresolvable_entity() {
         })
     );
 }
+
+#[tokio::test]
+async fn test_interface_key_projects_implementing_objects() {
+    use async_graphql::dynamic::{Field, FieldFuture, Interface, InterfaceField, Object, TypeRef};
+
+    // `interface Node @key(fields: "sku")` — the key sits on the interface only.
+    let node = Interface::new("Node")
+        .field(InterfaceField::new(
+            "sku",
+            TypeRef::named_nn(TypeRef::STRING),
+        ))
+        .key("sku");
+
+    // `Widget` implements `Node` and carries no @key of its own.
+    let widget = Object::new("Widget")
+        .field(Field::new(
+            "sku",
+            TypeRef::named_nn(TypeRef::STRING),
+            |_| FieldFuture::new(async move { Ok(Some(async_graphql::Value::from("w-1"))) }),
+        ))
+        .implement("Node");
+
+    let query =
+        Object::new("Query").field(Field::new("value", TypeRef::named(TypeRef::INT), |_| {
+            FieldFuture::new(async move { Ok(Some(async_graphql::Value::from(100))) })
+        }));
+
+    let schema = async_graphql::dynamic::Schema::build("Query", None, None)
+        .register(query)
+        .register(node)
+        .register(widget)
+        .enable_federation()
+        .finish();
+    let schema = match schema {
+        Ok(schema) => schema,
+        Err(err) => {
+            assert!(
+                !err.0.contains("is not an object"),
+                "keyed interface leaked into the _Entity union: {}",
+                err.0
+            );
+            panic!("dynamic federation schema failed to build: {}", err.0);
+        }
+    };
+
+    // _Entity holds the implementing object, never the interface itself.
+    // (The federation SDL elides _Entity by design, export_sdl.rs:138-143,
+    // so membership is pinned through introspection.)
+    let query_res = schema
+        .execute(
+            r#"{
+                __type(name: "_Entity") { possibleTypes { name } }
+            }"#,
+        )
+        .await
+        .into_result()
+        .unwrap()
+        .data;
+    assert_eq!(
+        query_res,
+        value!({
+            "__type": {
+                "possibleTypes": [
+                    {"name": "Widget"},
+                ]
+            }
+        })
+    );
+
+    // The interface's own @key still renders — the composition document needs it.
+    let sdl = schema.sdl_with_options(SDLExportOptions::new().federation());
+    let interface_lines: Vec<&str> = sdl
+        .lines()
+        .filter(|line| line.starts_with("interface Node"))
+        .collect();
+    assert_eq!(
+        interface_lines,
+        vec![r#"interface Node @key(fields: "sku") {"#]
+    );
+}
+
+#[tokio::test]
+async fn test_interface_key_deduplicates_keyed_object() {
+    use async_graphql::dynamic::{Field, FieldFuture, Interface, InterfaceField, Object, TypeRef};
+
+    let node = Interface::new("Node")
+        .field(InterfaceField::new(
+            "sku",
+            TypeRef::named_nn(TypeRef::STRING),
+        ))
+        .key("sku");
+
+    // `Product` carries its own @key AND implements the keyed `Node`:
+    // it must appear exactly once in _Entity.
+    let product = Object::new("Product")
+        .field(Field::new(
+            "sku",
+            TypeRef::named_nn(TypeRef::STRING),
+            |_| FieldFuture::new(async move { Ok(Some(async_graphql::Value::from("p-1"))) }),
+        ))
+        .key("sku")
+        .implement("Node");
+
+    // `Widget` is an entity only via the keyed interface.
+    let widget = Object::new("Widget")
+        .field(Field::new(
+            "sku",
+            TypeRef::named_nn(TypeRef::STRING),
+            |_| FieldFuture::new(async move { Ok(Some(async_graphql::Value::from("w-1"))) }),
+        ))
+        .implement("Node");
+
+    let query =
+        Object::new("Query").field(Field::new("value", TypeRef::named(TypeRef::INT), |_| {
+            FieldFuture::new(async move { Ok(Some(async_graphql::Value::from(100))) })
+        }));
+
+    let schema = async_graphql::dynamic::Schema::build("Query", None, None)
+        .register(query)
+        .register(node)
+        .register(product)
+        .register(widget)
+        .enable_federation()
+        .finish()
+        .unwrap();
+
+    let query_res = schema
+        .execute(
+            r#"{
+                __type(name: "_Entity") { possibleTypes { name } }
+            }"#,
+        )
+        .await
+        .into_result()
+        .unwrap()
+        .data;
+    assert_eq!(
+        query_res,
+        value!({
+            "__type": {
+                "possibleTypes": [
+                    {"name": "Product"},
+                    {"name": "Widget"},
+                ]
+            }
+        })
+    );
+}
