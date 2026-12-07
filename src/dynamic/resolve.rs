@@ -271,9 +271,9 @@ fn collect_field<'a>(
 
                 let field_value = match field_future {
                     FieldFuture::Value(field_value) => field_value,
-                    FieldFuture::Future(future) => future
-                        .await
-                        .map_err(|err| err.into_server_error(field.pos))?,
+                    FieldFuture::Future(future) => future.await.map_err(|err| {
+                        ctx_field.set_error_path(err.into_server_error(field.pos))
+                    })?,
                 };
 
                 let value =
@@ -283,12 +283,20 @@ fn collect_field<'a>(
             };
             futures_util::pin_mut!(resolve_fut);
 
-            let res_value = ctx_field
+            let res_value = match ctx_field
                 .query_env
                 .extensions
                 .resolve(resolve_info, &mut resolve_fut)
-                .await?
-                .unwrap_or_default();
+                .await
+            {
+                Ok(value) => value.unwrap_or_default(),
+                // An error stops at a nullable field. Only a non-null field passes it up.
+                Err(err) if !matches!(field_def.ty, TypeRef::NonNull(_)) => {
+                    ctx_field.add_error(err);
+                    Value::Null
+                }
+                Err(err) => return Err(err),
+            };
             Ok((field.node.response_key().node.clone(), res_value))
         }
         .boxed(),

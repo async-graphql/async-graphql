@@ -1,11 +1,14 @@
 use std::{future::Future, pin::Pin, sync::Arc};
 
-use futures_util::FutureExt;
+use futures_util::{FutureExt, TryFutureExt};
 use indexmap::IndexMap;
 
 use crate::{
     Context, ContextBase, ContextSelectionSet, Error, Name, OutputType, ServerError, ServerResult,
-    Value, extensions::ResolveInfo, parser::types::Selection,
+    Value,
+    extensions::ResolveInfo,
+    parser::{Positioned, types::Field, types::Selection},
+    registry::MetaTypeName,
 };
 
 /// Represents a GraphQL container object.
@@ -197,6 +200,17 @@ async fn resolve_container_inner<'a, T: ContainerType + ?Sized>(
 
 type BoxFieldFuture<'a> = Pin<Box<dyn Future<Output = ServerResult<(Name, Value)>> + 'a + Send>>;
 
+/// Whether the schema types the field as nullable. An error in such a field stops at the field.
+fn is_nullable_field<T: ContainerType + ?Sized>(ctx: &ContextBase<'_, &Positioned<Field>>) -> bool {
+    let type_name = T::type_name();
+    ctx.schema_env
+        .registry
+        .types
+        .get(type_name.as_ref())
+        .and_then(|ty| ty.field_by_name(ctx.item.node.name.node.as_str()))
+        .is_some_and(|field| !MetaTypeName::create(&field.ty).is_non_null())
+}
+
 /// A set of fields on an container that are being selected.
 pub struct Fields<'a>(Vec<BoxFieldFuture<'a>>);
 
@@ -223,7 +237,7 @@ impl<'a> Fields<'a> {
                         continue;
                     }
 
-                    let resolve_fut = Box::pin({
+                    let resolve_fut = {
                         let ctx = ctx.clone();
                         async move {
                             let ctx_field = ctx.with_field(field);
@@ -322,9 +336,20 @@ impl<'a> Fields<'a> {
                                 }
                             }
                         }
-                    });
+                    };
 
-                    self.0.push(resolve_fut);
+                    let field_name = field.node.response_key().node.clone();
+                    let on_error = ctx.clone();
+                    self.0
+                        .push(Box::pin(resolve_fut.or_else(move |err| async move {
+                            let ctx_field = on_error.with_field(field);
+                            if is_nullable_field::<T>(&ctx_field) {
+                                ctx_field.add_error(err);
+                                Ok((field_name, Value::Null))
+                            } else {
+                                Err(err)
+                            }
+                        })));
                 }
                 selection => {
                     let (type_condition, selection_set) = match selection {
