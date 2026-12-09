@@ -374,7 +374,10 @@ pub fn generate(object_args: &args::SimpleObject) -> GeneratorResult<TokenStream
             });
         } else {
             resolvers.push(quote! {
-                if let ::std::option::Option::Some(value) = #crate_name::ContainerType::resolve_field(&self.#ident, ctx).await? {
+                if let ::std::option::Option::Some(value) = ::std::boxed::Box::pin(async {
+                    #crate_name::ContainerType::resolve_field(&self.#ident, ctx).await
+                })
+                .await? {
                     return ::std::result::Result::Ok(std::option::Option::Some(value));
                 }
             });

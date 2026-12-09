@@ -653,3 +653,50 @@ async fn test_flatten_with_result() {
         })
     );
 }
+
+#[tokio::test]
+async fn test_complex_object_boxed_async_resolver_preserves_error_path() {
+    #[derive(SimpleObject)]
+    #[graphql(complex)]
+    struct MyObj {
+        value: i32,
+    }
+
+    #[ComplexObject]
+    impl MyObj {
+        async fn checked(&self, divisor: i32) -> Result<i32> {
+            if divisor == 0 {
+                Err("divide by zero".into())
+            } else {
+                Ok(self.value / divisor)
+            }
+        }
+    }
+
+    struct Query;
+
+    #[Object]
+    impl Query {
+        async fn obj(&self) -> MyObj {
+            MyObj { value: 10 }
+        }
+    }
+
+    let schema = Schema::new(Query, EmptyMutation, EmptySubscription);
+    let response = schema.execute("{ obj { checked(divisor: 0) } }").await;
+    let errors = response.errors.into_iter().collect::<Vec<_>>();
+    assert_eq!(errors.len(), 1);
+    assert_eq!(
+        errors[0].path,
+        vec![
+            async_graphql::PathSegment::Field("obj".to_string()),
+            async_graphql::PathSegment::Field("checked".to_string()),
+        ]
+    );
+
+    let response = schema.execute("{ obj { checked(divisor: 2) } }").await;
+    assert_eq!(
+        response.data,
+        value!({ "obj": { "checked": 5 } })
+    );
+}
