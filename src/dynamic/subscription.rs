@@ -262,7 +262,9 @@ impl Subscription {
                                 let ctx_field = ctx_field.clone();
 
                                 async move {
+                                    let event_env = ctx_field.query_env.with_fresh_errors();
                                     let mut ctx_field = ctx_field.clone();
+                                    ctx_field.query_env = &event_env;
                                     ctx_field.execute_data = execute_data.as_ref();
                                     let ri = ResolveInfo {
                                         path_node: &QueryPathNode {
@@ -299,7 +301,7 @@ impl Subscription {
                                         .resolve(ri, &mut resolve_fut)
                                         .await;
 
-                                    match value {
+                                    let mut response = match value {
                                         Ok(value) => {
                                             let mut map = IndexMap::new();
                                             map.insert(
@@ -309,7 +311,11 @@ impl Subscription {
                                             Response::new(Value::Object(map))
                                         }
                                         Err(err) => Response::from_errors(vec![err]),
-                                    }
+                                    };
+                                    response.errors.extend(std::mem::take(
+                                        &mut *event_env.errors().lock().unwrap(),
+                                    ));
+                                    response
                                 }
                             };
                             let resp = ctx_field
@@ -317,11 +323,7 @@ impl Subscription {
                                 .extensions
                                 .execute(ctx_field.query_env.operation_name.as_deref(), f)
                                 .await;
-                            let is_err = !resp.errors.is_empty();
                             yielder.yield_ok(resp).await;
-                            if is_err {
-                                break;
-                            }
                         }
 
                         Ok(())

@@ -28,6 +28,10 @@ application codec, storage policy, authorization system, or response cache.
   null output, not the query resolver object-placeholder convention. For a
   payload-free object event that should resolve children, use
   `FieldValue::owned_any(())`. Query object placeholders are unchanged.
+  Completion errors belong to one event response; nullable child/item errors
+  retain their native paths/extensions without leaking across events or root
+  streams. Completion-response errors do not terminate later events; source
+  errors remain terminal. See [event-error evidence](subscription-event-errors.md).
 
 ## Opt-in structural validation cache
 
@@ -114,6 +118,8 @@ The current-master adaptation reruns the resulting tests independently.
 | `dynamic_field_error::nullable_list_item_error_preserves_siblings_alias_index_and_extensions` | Eager `?` failed list and lost item index | Siblings retained, one indexed error |
 | `dynamic_subscription_completion::native_nullable_object_subscription_event_completes_as_null` | Null object descended into non-null child | Aliased null event, no child error |
 | `dynamic_subscription_completion::native_subscription_root_fragments_deliver_selected_event` | Named fragment yielded no event | Direct/named/inline selections deliver |
+| `dynamic_subscription_errors::nullable_subscription_list_item_retains_data_and_indexed_error` | Partial data with zero errors | One original indexed error plus partial data |
+| `dynamic_subscription_errors::nullable_child_error_is_reported_and_following_event_is_clean` | First error response terminated later events | Both events, no inherited errors |
 | `request_parsed_query::parsed_query_presence_observes_without_parsing_or_mutating` | E0599: accessor absent (**compile-only API red**) | Presence-only contract passes |
 
 Directional-scalar and per-item-error tests explicitly document test-local
