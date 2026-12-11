@@ -2,14 +2,17 @@
 #[macro_use]
 mod test_harness;
 
+mod cache;
 mod rules;
+pub(crate) use cache::check_cached_rules;
+pub use cache::{ValidationCache, ValidationCacheEntry, ValidationCacheStorage};
 mod suggestion;
 mod utils;
 mod visitor;
 mod visitors;
 
 pub use visitor::VisitorContext;
-use visitor::{VisitorNil, visit};
+use visitor::{Visitor, VisitorNil, visit};
 
 use crate::{
     CacheControl, ServerError, Variables, parser::types::ExecutableDocument, registry::Registry,
@@ -48,6 +51,76 @@ pub(crate) fn check_rules(
     limit_complexity: Option<usize>,
     limit_depth: Option<usize>,
 ) -> Result<ValidationResult, Vec<ServerError>> {
+    check_rules_inner(
+        registry,
+        doc,
+        variables,
+        operation_name,
+        mode,
+        limit_complexity,
+        limit_depth,
+        true,
+    )
+}
+
+fn structural_rules<'a>() -> impl Visitor<'a> {
+    VisitorNil
+        .with(rules::FieldsOnCorrectType)
+        .with(rules::FragmentsOnCompositeTypes)
+        .with(rules::KnownArgumentNames::default())
+        .with(rules::NoFragmentCycles::default())
+        .with(rules::KnownFragmentNames)
+        .with(rules::KnownTypeNames)
+        .with(rules::NoUndefinedVariables::default())
+        .with(rules::NoUnusedFragments::default())
+        .with(rules::NoUnusedVariables::default())
+        .with(rules::UniqueArgumentNames::default())
+        .with(rules::UniqueVariableNames::default())
+        .with(rules::VariablesAreInputTypes)
+        .with(rules::VariableInAllowedPosition::default())
+        .with(rules::ScalarLeafs)
+        .with(rules::PossibleFragmentSpreads::default())
+        .with(rules::ProvidedNonNullArguments)
+        .with(rules::KnownDirectives::default())
+        .with(rules::DirectivesUnique)
+        .with(rules::OverlappingFieldsCanBeMerged)
+        .with(rules::UploadFile)
+}
+
+fn check_structure(
+    registry: &Registry,
+    doc: &ExecutableDocument,
+    mode: ValidationMode,
+) -> Result<(), Vec<ServerError>> {
+    let mut ctx = VisitorContext::new(registry, doc, None, None);
+    match mode {
+        ValidationMode::Strict => visit(&mut structural_rules(), &mut ctx, doc),
+        ValidationMode::Fast => visit(
+            &mut VisitorNil
+                .with(rules::NoFragmentCycles::default())
+                .with(rules::UploadFile),
+            &mut ctx,
+            doc,
+        ),
+    }
+    if ctx.errors.is_empty() {
+        Ok(())
+    } else {
+        Err(ctx.errors.into_iter().map(Into::into).collect())
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn check_rules_inner(
+    registry: &Registry,
+    doc: &ExecutableDocument,
+    variables: Option<&Variables>,
+    operation_name: Option<&str>,
+    mode: ValidationMode,
+    limit_complexity: Option<usize>,
+    limit_depth: Option<usize>,
+    include_structure: bool,
+) -> Result<ValidationResult, Vec<ServerError>> {
     let mut cache_control = CacheControl::default();
     let mut complexity = 0;
     let mut depth = 0;
@@ -57,28 +130,12 @@ pub(crate) fn check_rules(
         ValidationMode::Strict => {
             let mut visitor = VisitorNil
                 .with(rules::ArgumentsOfCorrectType::default())
-                .with(rules::DefaultValuesOfCorrectType)
-                .with(rules::FieldsOnCorrectType)
-                .with(rules::FragmentsOnCompositeTypes)
-                .with(rules::KnownArgumentNames::default())
-                .with(rules::NoFragmentCycles::default())
-                .with(rules::KnownFragmentNames)
-                .with(rules::KnownTypeNames)
-                .with(rules::NoUndefinedVariables::default())
-                .with(rules::NoUnusedFragments::default())
-                .with(rules::NoUnusedVariables::default())
-                .with(rules::UniqueArgumentNames::default())
-                .with(rules::UniqueVariableNames::default())
-                .with(rules::VariablesAreInputTypes)
-                .with(rules::VariableInAllowedPosition::default())
-                .with(rules::ScalarLeafs)
-                .with(rules::PossibleFragmentSpreads::default())
-                .with(rules::ProvidedNonNullArguments)
-                .with(rules::KnownDirectives::default())
-                .with(rules::DirectivesUnique)
-                .with(rules::OverlappingFieldsCanBeMerged)
-                .with(rules::UploadFile);
-            visit(&mut visitor, &mut ctx, doc);
+                .with(rules::DefaultValuesOfCorrectType);
+            if include_structure {
+                visit(&mut visitor.with(structural_rules()), &mut ctx, doc);
+            } else {
+                visit(&mut visitor, &mut ctx, doc);
+            }
 
             let mut visitor = VisitorNil
                 .with(visitors::CacheControlCalculate {
@@ -90,15 +147,25 @@ pub(crate) fn check_rules(
             ctx.errors
         }
         ValidationMode::Fast => {
-            let mut visitor = VisitorNil
-                .with(rules::NoFragmentCycles::default())
-                .with(rules::UploadFile)
-                .with(visitors::CacheControlCalculate {
-                    cache_control: &mut cache_control,
-                })
-                .with(visitors::ComplexityCalculate::new(&mut complexity))
-                .with(visitors::DepthCalculate::new(&mut depth));
-            visit(&mut visitor, &mut ctx, doc);
+            if include_structure {
+                let mut visitor = VisitorNil
+                    .with(rules::NoFragmentCycles::default())
+                    .with(rules::UploadFile)
+                    .with(visitors::CacheControlCalculate {
+                        cache_control: &mut cache_control,
+                    })
+                    .with(visitors::ComplexityCalculate::new(&mut complexity))
+                    .with(visitors::DepthCalculate::new(&mut depth));
+                visit(&mut visitor, &mut ctx, doc);
+            } else {
+                let mut visitor = VisitorNil
+                    .with(visitors::CacheControlCalculate {
+                        cache_control: &mut cache_control,
+                    })
+                    .with(visitors::ComplexityCalculate::new(&mut complexity))
+                    .with(visitors::DepthCalculate::new(&mut depth));
+                visit(&mut visitor, &mut ctx, doc);
+            }
             ctx.errors
         }
     };

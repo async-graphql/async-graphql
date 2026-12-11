@@ -106,6 +106,27 @@ impl Request {
         self
     }
 
+    /// Whether this request already stores a parsed document.
+    ///
+    /// Presence only: this does not parse source, mutate the request, validate the
+    /// document, or establish that it matches the query source. New/deserialized
+    /// requests return `false`. Successful [`Self::parsed_query`] or an explicit
+    /// [`Self::set_parsed_query`] makes it `true`; a failed lazy parse does not.
+    ///
+    /// ```
+    /// use async_graphql::Request;
+    ///
+    /// let mut request = Request::new("{ value }");
+    /// assert!(!request.has_parsed_query());
+    /// request.parsed_query().unwrap();
+    /// assert!(request.has_parsed_query());
+    /// ```
+    #[must_use]
+    #[inline]
+    pub fn has_parsed_query(&self) -> bool {
+        self.parsed_query.is_some()
+    }
+
     #[inline]
     /// Performs parsing of query ahead of execution.
     ///

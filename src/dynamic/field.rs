@@ -21,6 +21,8 @@ pub struct FieldValue<'a>(pub(crate) FieldValueInner<'a>);
 pub(crate) enum FieldValueInner<'a> {
     /// Const value
     Value(Value),
+    /// A deferred output completion error
+    Error(Box<Error>),
     /// Borrowed any value
     /// The first item is the [`std::any::type_name`] of the value used for
     /// debugging.
@@ -44,6 +46,7 @@ impl Debug for FieldValue<'_> {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match &self.0 {
             FieldValueInner::Value(v) => write!(f, "{}", v),
+            FieldValueInner::Error(error) => Debug::fmt(error, f),
             FieldValueInner::BorrowedAny(ty, _)
             | FieldValueInner::OwnedAny(ty, _)
             | FieldValueInner::WithType { ty, .. } => write!(f, "{}", ty),
@@ -110,6 +113,37 @@ impl<'a> FieldValue<'a> {
     #[inline]
     pub fn value(value: impl Into<Value>) -> Self {
         Self(FieldValueInner::Value(value.into()))
+    }
+
+    /// Defer an error to this value's native output-completion location.
+    ///
+    /// This stores a caller-produced error; it does not report it or run a
+    /// serializer. Conversion into [`Error`] happens at construction. When the
+    /// value is reached during completion, the engine assigns the current alias
+    /// and list-index path and applies the declared nullability: a nullable item
+    /// becomes null, while a non-null item propagates the same error upward.
+    /// The message, extensions and source are preserved. Callers must provide a
+    /// client-safe error, just as for a resolver returning `Err`.
+    ///
+    /// In a fallible list conversion, retain each failed item with this method
+    /// instead of using `?` to fail the whole list resolver. The engine does not
+    /// rerun that conversion. Return errors directly, without `with_type`; this
+    /// is a failure value, not object data. Separate selected locations still
+    /// report their own errors; there is no global error deduplication.
+    ///
+    /// ```
+    /// use async_graphql::{Error, dynamic::FieldValue};
+    ///
+    /// let results: Vec<Result<i32, Error>> = vec![Ok(1), Err(Error::new("Cannot serialize item")), Ok(3)];
+    /// let values = FieldValue::list(results.into_iter().map(|result| match result {
+    ///     Ok(value) => FieldValue::value(value),
+    ///     Err(error) => FieldValue::error(error),
+    /// }));
+    /// assert_eq!(values.as_list().unwrap().len(), 3);
+    /// ```
+    #[inline]
+    pub fn error(error: impl Into<Error>) -> Self {
+        Self(FieldValueInner::Error(Box::new(error.into())))
     }
 
     /// Create a FieldValue from owned any value

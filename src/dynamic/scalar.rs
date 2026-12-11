@@ -48,6 +48,8 @@ pub struct Scalar {
     pub(crate) description: Option<String>,
     pub(crate) specified_by_url: Option<String>,
     pub(crate) validator: Option<ScalarValidatorFn>,
+    input_validator: Option<ScalarValidatorFn>,
+    output_validator: Option<ScalarValidatorFn>,
     inaccessible: bool,
     tags: Vec<String>,
     pub(crate) directives: Vec<Directive>,
@@ -76,6 +78,8 @@ impl Scalar {
             description: None,
             specified_by_url: None,
             validator: None,
+            input_validator: None,
+            output_validator: None,
             inaccessible: false,
             tags: Vec::new(),
             directives: Vec::new(),
@@ -88,7 +92,11 @@ impl Scalar {
     impl_set_tags!();
     impl_directive!();
 
-    /// Set the validator
+    /// Set the shared input and output validator.
+    ///
+    /// A directional validator, if set, takes precedence for its direction,
+    /// regardless of builder call order. Predicates may capture mutable state;
+    /// they are evaluated during validation/completion, not cached.
     #[inline]
     pub fn validator(self, validator: impl Fn(&Value) -> bool + Send + Sync + 'static) -> Self {
         Self {
@@ -97,9 +105,39 @@ impl Scalar {
         }
     }
 
+    /// Set the input-only validator, overriding the shared validator for inputs.
+    ///
+    /// This predicate validates literals, defaults and variable values. It does
+    /// not transform values; parsing/coercion remains the resolver's concern.
+    #[inline]
+    pub fn input_validator(
+        self,
+        validator: impl Fn(&Value) -> bool + Send + Sync + 'static,
+    ) -> Self {
+        Self {
+            input_validator: Some(Arc::new(validator)),
+            ..self
+        }
+    }
+
+    /// Set the output-only validator, overriding the shared validator for outputs.
+    ///
+    /// This predicate validates the value returned by the resolver. It does not
+    /// serialize or transform that value.
+    #[inline]
+    pub fn output_validator(
+        self,
+        validator: impl Fn(&Value) -> bool + Send + Sync + 'static,
+    ) -> Self {
+        Self {
+            output_validator: Some(Arc::new(validator)),
+            ..self
+        }
+    }
+
     #[inline]
     pub(crate) fn validate(&self, value: &Value) -> bool {
-        match &self.validator {
+        match self.output_validator.as_ref().or(self.validator.as_ref()) {
             Some(validator) => (validator)(value),
             None => true,
         }
@@ -126,7 +164,10 @@ impl Scalar {
             MetaType::Scalar {
                 name: self.name.clone(),
                 description: self.description.clone(),
-                is_valid: self.validator.clone(),
+                is_valid: self
+                    .input_validator
+                    .clone()
+                    .or_else(|| self.validator.clone()),
                 visible: None,
                 inaccessible: self.inaccessible,
                 tags: self.tags.clone(),

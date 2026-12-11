@@ -2,7 +2,7 @@ use std::{
     any::{Any, TypeId},
     collections::{HashMap, HashSet},
     ops::Deref,
-    sync::Arc,
+    sync::{Arc, OnceLock},
 };
 
 use async_graphql_parser::types::ExecutableDocument;
@@ -23,7 +23,7 @@ use crate::{
     resolver_utils::{resolve_container, resolve_container_serial},
     subscription::collect_subscription_streams,
     types::QueryRoot,
-    validation::{ValidationMode, check_rules},
+    validation::{ValidationMode, check_cached_rules, check_rules},
 };
 
 /// Introspection mode
@@ -975,19 +975,41 @@ pub(crate) async fn prepare_request(
 
     // check rules
     let validation_result = {
+        let cache = OnceLock::new();
         let validation_fut = async {
-            check_rules(
-                registry,
-                &document,
-                Some(&request.variables),
-                request.operation_name.as_deref(),
-                validation_mode,
-                complexity,
-                depth,
-            )
+            let check = || {
+                check_rules(
+                    registry,
+                    &document,
+                    Some(&request.variables),
+                    request.operation_name.as_deref(),
+                    validation_mode,
+                    complexity,
+                    depth,
+                )
+            };
+            if let Some(cache) = cache.get() {
+                check_cached_rules(
+                    &extensions,
+                    cache,
+                    &request.query,
+                    registry,
+                    &document,
+                    Some(&request.variables),
+                    request.operation_name.as_deref(),
+                    validation_mode,
+                    complexity,
+                    depth,
+                )
+                .await
+            } else {
+                check()
+            }
         };
         futures_util::pin_mut!(validation_fut);
-        extensions.validation(&mut validation_fut).await?
+        extensions
+            .validation_with_cache(&mut validation_fut, &cache)
+            .await?
     };
 
     let operation = if let Some(operation_name) = &request.operation_name {

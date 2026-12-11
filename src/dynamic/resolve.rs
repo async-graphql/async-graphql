@@ -1,4 +1,4 @@
-use std::{borrow::Cow, pin::Pin};
+use std::{borrow::Cow, collections::HashSet, pin::Pin};
 
 use async_graphql_derive::SimpleObject;
 use async_graphql_parser::{Positioned, types::Field};
@@ -33,20 +33,29 @@ pub(crate) async fn resolve_container(
     parent_value: &FieldValue<'_>,
     serial: bool,
 ) -> ServerResult<Option<Value>> {
+    let mut grouped_fields = IndexMap::new();
+    collect_fields(&mut grouped_fields, &object.name, ctx, &mut HashSet::new())?;
     let mut fields = Vec::new();
-    collect_fields(&mut fields, schema, object, ctx, parent_value)?;
+    collect_field_futures(
+        &mut fields,
+        schema,
+        object,
+        ctx,
+        parent_value,
+        &grouped_fields,
+    );
 
-    let res = if !serial {
-        futures_util::future::try_join_all(fields).await?
-    } else {
+    let results = if serial {
         let mut results = Vec::with_capacity(fields.len());
         for field in fields {
             results.push(field.await?);
         }
         results
+    } else {
+        futures_util::future::try_join_all(fields).await?
     };
 
-    Ok(Some(create_value_object(res)))
+    Ok(Some(create_value_object(results)))
 }
 
 fn collect_typename_field<'a>(
@@ -181,8 +190,6 @@ fn collect_entities_field<'a>(
                     .arguments
                     .iter()
                     .map(|(name, value)| {
-                        // Drop omitted variable-backed arguments instead of materializing them as
-                        // `null`.
                         ctx_field
                             .resolve_input_value(value.clone())
                             .map(|value| value.map(|value| (name.node.clone(), value)))
@@ -200,9 +207,9 @@ fn collect_entities_field<'a>(
             });
 
             let field_value = match field_future {
-                FieldFuture::Future(fut) => {
-                    fut.await.map_err(|err| err.into_server_error(field.pos))?
-                }
+                FieldFuture::Future(fut) => fut
+                    .await
+                    .map_err(|err| ctx_field.set_error_path(err.into_server_error(field.pos)))?,
                 FieldFuture::Value(value) => value,
             };
             let value = resolve(schema, &ctx_field, &entity_type, field_value.as_ref())
@@ -233,8 +240,6 @@ fn collect_field<'a>(
                     .arguments
                     .iter()
                     .map(|(name, value)| {
-                        // Drop omitted variable-backed arguments instead of materializing them as
-                        // `null`.
                         ctx_field
                             .resolve_input_value(value.clone())
                             .map(|value| value.map(|value| (name.node.clone(), value)))
@@ -271,9 +276,9 @@ fn collect_field<'a>(
 
                 let field_value = match field_future {
                     FieldFuture::Value(field_value) => field_value,
-                    FieldFuture::Future(future) => future
-                        .await
-                        .map_err(|err| err.into_server_error(field.pos))?,
+                    FieldFuture::Future(future) => future.await.map_err(|err| {
+                        ctx_field.set_error_path(err.into_server_error(field.pos))
+                    })?,
                 };
 
                 let value =
@@ -283,95 +288,133 @@ fn collect_field<'a>(
             };
             futures_util::pin_mut!(resolve_fut);
 
-            let res_value = ctx_field
+            let res_value = match ctx_field
                 .query_env
                 .extensions
                 .resolve(resolve_info, &mut resolve_fut)
-                .await?
-                .unwrap_or_default();
+                .await
+                .map_err(|err| {
+                    if err.path.is_empty() {
+                        ctx_field.set_error_path(err)
+                    } else {
+                        err
+                    }
+                }) {
+                Ok(value) => value.unwrap_or_default(),
+                Err(err) if field_def.ty.is_nullable() => {
+                    ctx_field.add_error(err);
+                    Value::Null
+                }
+                Err(err) => return Err(err),
+            };
             Ok((field.node.response_key().node.clone(), res_value))
         }
         .boxed(),
     );
 }
 
-fn collect_fields<'a>(
+fn collect_field_futures<'a>(
     fields: &mut Vec<BoxFieldFuture<'a>>,
     schema: &'a Schema,
     object: &'a Object,
     ctx: &ContextSelectionSet<'a>,
     parent_value: &'a FieldValue,
+    grouped_fields: &'a IndexMap<Name, Positioned<Field>>,
+) {
+    for field in grouped_fields.values() {
+        if field.node.name.node == "__typename" {
+            collect_typename_field(fields, object, field);
+            continue;
+        }
+
+        if object.name == schema.0.env.registry.query_type
+            && matches!(
+                ctx.schema_env.registry.introspection_mode,
+                IntrospectionMode::Enabled | IntrospectionMode::IntrospectionOnly
+            )
+            && matches!(
+                ctx.query_env.introspection_mode,
+                IntrospectionMode::Enabled | IntrospectionMode::IntrospectionOnly,
+            )
+        {
+            // is query root
+            if field.node.name.node == "__schema" {
+                collect_schema_field(fields, ctx, field);
+                continue;
+            } else if field.node.name.node == "__type" {
+                collect_type_field(fields, ctx, field);
+                continue;
+            } else if ctx.schema_env.registry.enable_federation
+                && field.node.name.node == "_service"
+            {
+                collect_service_field(fields, ctx, field);
+                continue;
+            } else if ctx.schema_env.registry.enable_federation
+                && field.node.name.node == "_entities"
+            {
+                collect_entities_field(fields, schema, ctx, parent_value, field);
+                continue;
+            }
+        }
+
+        if ctx.schema_env.registry.introspection_mode == IntrospectionMode::IntrospectionOnly
+            || ctx.query_env.introspection_mode == IntrospectionMode::IntrospectionOnly
+        {
+            fields.push(
+                async move { Ok((field.node.response_key().node.clone(), Value::Null)) }.boxed(),
+            );
+            continue;
+        }
+
+        if let Some(field_def) = object.fields.get(field.node.name.node.as_str()) {
+            collect_field(fields, schema, object, ctx, parent_value, field_def, field);
+        }
+    }
+}
+
+pub(super) fn collect_fields(
+    fields: &mut IndexMap<Name, Positioned<Field>>,
+    object_name: &str,
+    ctx: &ContextSelectionSet<'_>,
+    visited_fragments: &mut HashSet<Name>,
 ) -> ServerResult<()> {
+    // prepare_request has already applied @skip/@include to operations and fragments.
     for selection in &ctx.item.node.items {
         match &selection.node {
             Selection::Field(field) => {
-                if field.node.name.node == "__typename" {
-                    collect_typename_field(fields, object, field);
-                    continue;
-                }
-
-                if object.name == schema.0.env.registry.query_type
-                    && matches!(
-                        ctx.schema_env.registry.introspection_mode,
-                        IntrospectionMode::Enabled | IntrospectionMode::IntrospectionOnly
-                    )
-                    && matches!(
-                        ctx.query_env.introspection_mode,
-                        IntrospectionMode::Enabled | IntrospectionMode::IntrospectionOnly,
-                    )
-                {
-                    // is query root
-                    if field.node.name.node == "__schema" {
-                        collect_schema_field(fields, ctx, field);
-                        continue;
-                    } else if field.node.name.node == "__type" {
-                        collect_type_field(fields, ctx, field);
-                        continue;
-                    } else if ctx.schema_env.registry.enable_federation
-                        && field.node.name.node == "_service"
-                    {
-                        collect_service_field(fields, ctx, field);
-                        continue;
-                    } else if ctx.schema_env.registry.enable_federation
-                        && field.node.name.node == "_entities"
-                    {
-                        collect_entities_field(fields, schema, ctx, parent_value, field);
-                        continue;
-                    }
-                }
-
-                if ctx.schema_env.registry.introspection_mode
-                    == IntrospectionMode::IntrospectionOnly
-                    || ctx.query_env.introspection_mode == IntrospectionMode::IntrospectionOnly
-                {
-                    fields.push(
-                        async move { Ok((field.node.response_key().node.clone(), Value::Null)) }
-                            .boxed(),
-                    );
-                    continue;
-                }
-
-                if let Some(field_def) = object.fields.get(field.node.name.node.as_str()) {
-                    collect_field(fields, schema, object, ctx, parent_value, field_def, field);
+                // Complete one response key once, with every applicable child
+                // selection, before a nullable boundary can consume its error.
+                if let Some(previous) = fields.get_mut(&field.node.response_key().node) {
+                    previous
+                        .node
+                        .selection_set
+                        .node
+                        .items
+                        .extend(field.node.selection_set.node.items.iter().cloned());
+                } else {
+                    fields.insert(field.node.response_key().node.clone(), field.clone());
                 }
             }
             selection => {
                 let (type_condition, selection_set) = match selection {
                     Selection::Field(_) => unreachable!(),
                     Selection::FragmentSpread(spread) => {
-                        let fragment = ctx.query_env.fragments.get(&spread.node.fragment_name.node);
-                        let fragment = match fragment {
-                            Some(fragment) => fragment,
-                            None => {
-                                return Err(ServerError::new(
+                        if !visited_fragments.insert(spread.node.fragment_name.node.clone()) {
+                            continue;
+                        }
+                        let fragment = ctx
+                            .query_env
+                            .fragments
+                            .get(&spread.node.fragment_name.node)
+                            .ok_or_else(|| {
+                                ServerError::new(
                                     format!(
                                         "Unknown fragment \"{}\".",
                                         spread.node.fragment_name.node
                                     ),
                                     Some(spread.pos),
-                                ));
-                            }
-                        };
+                                )
+                            })?;
                         (
                             Some(&fragment.node.type_condition),
                             &fragment.node.selection_set,
@@ -382,30 +425,28 @@ fn collect_fields<'a>(
                         &fragment.node.selection_set,
                     ),
                 };
-
-                let type_condition =
-                    type_condition.map(|condition| condition.node.on.node.as_str());
-                let introspection_type_name = &object.name;
-
-                let type_condition_matched = match type_condition {
-                    None => true,
-                    Some(type_condition) if type_condition == introspection_type_name => true,
-                    Some(type_condition) if object.implements.contains(type_condition) => true,
-                    _ => false,
-                };
-                if type_condition_matched {
+                let matched = type_condition.is_none_or(|condition| {
+                    let name = condition.node.on.node.as_str();
+                    name == object_name
+                        || ctx
+                            .schema_env
+                            .registry
+                            .types
+                            .get(name)
+                            .and_then(|ty| ty.possible_types())
+                            .is_some_and(|types| types.contains(object_name))
+                });
+                if matched {
                     collect_fields(
                         fields,
-                        schema,
-                        object,
+                        object_name,
                         &ctx.with_selection_set(selection_set),
-                        parent_value,
+                        visited_fragments,
                     )?;
                 }
             }
         }
     }
-
     Ok(())
 }
 
@@ -416,19 +457,24 @@ pub(crate) fn resolve<'a>(
     value: Option<&'a FieldValue>,
 ) -> BoxFuture<'a, ServerResult<Option<Value>>> {
     async move {
+        if let Some(FieldValue(FieldValueInner::Error(error))) = value {
+            return Err(ctx.set_error_path(error.as_ref().clone().into_server_error(ctx.item.pos)));
+        }
         match (type_ref, value) {
             (TypeRef::Named(type_name), Some(value)) => {
                 resolve_value(schema, ctx, &schema.0.types[type_name.as_ref()], value).await
             }
             (TypeRef::Named(_), None) => Ok(None),
 
-            (TypeRef::NonNull(type_ref), Some(value)) => {
-                resolve(schema, ctx, type_ref, Some(value)).await
+            (TypeRef::NonNull(type_ref), value) => {
+                match resolve(schema, ctx, type_ref, value).await? {
+                    None | Some(Value::Null) => Err(ctx.set_error_path(
+                        Error::new("internal: non-null types require a return value")
+                            .into_server_error(ctx.item.pos),
+                    )),
+                    value => Ok(value),
+                }
             }
-            (TypeRef::NonNull(_), None) => Err(ctx.set_error_path(
-                Error::new("internal: non-null types require a return value")
-                    .into_server_error(ctx.item.pos),
-            )),
 
             (TypeRef::List(type_ref), Some(FieldValue(FieldValueInner::List(values)))) => {
                 resolve_list(schema, ctx, type_ref, values).await
@@ -484,12 +530,23 @@ async fn resolve_list<'a>(
             let resolve_fut = async { resolve(schema, &ctx_item, type_ref, Some(value)).await };
             futures_util::pin_mut!(resolve_fut);
 
-            let res_value = ctx_item
+            match ctx_item
                 .query_env
                 .extensions
                 .resolve(resolve_info, &mut resolve_fut)
-                .await?;
-            Ok::<_, ServerError>(res_value.unwrap_or_default())
+                .await
+            {
+                Ok(value) => Ok(value.unwrap_or_default()),
+                Err(err) if type_ref.is_nullable() => {
+                    ctx_item.add_error(if err.path.is_empty() {
+                        ctx_item.set_error_path(err)
+                    } else {
+                        err
+                    });
+                    Ok(Value::Null)
+                }
+                Err(err) => Err(err),
+            }
         });
     }
     let values = futures_util::future::try_join_all(futures).await?;
