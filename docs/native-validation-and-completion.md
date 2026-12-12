@@ -62,10 +62,11 @@ parsed-document equality. Typed equality preserves enum/string/variable literal
 identity instead of relying on lossy AST JSON. Parser source-position equality
 remains unchanged; errors and locations are never retained as validation results.
 
-A rebuilt schema deliberately misses even with identical SDL: SDL cannot identify
-captured predicates/extensions safely. Entries cannot be transported to another
-process. A distributed store must treat unavailable process-local proofs as
-misses; this API does not claim cross-process or cross-container warm-cache parity.
+By default a rebuilt schema misses. Explicit `with_schema_identity` permits
+safe equivalent rebuild reuse under a versioned structural-extension contract
+plus engine-owned typed registry comparison; SDL alone is not authority.
+See [rebuild contracts and proof](validation-rebuilds.md). Entries cannot be
+transported to another process; this is not distributed warm-cache parity.
 Mutable scalar/default predicates and cost callbacks still run on warm hits.
 Opted-in cold validation reports structural failures before request-dependent
 rules; ordinary uncached validation behavior is unchanged. As with existing
@@ -90,8 +91,8 @@ Aliases, nested/list completion, grouping, empty objects, directional predicates
 mutable predicates, actual structural-stage counts, supplied-AST identity,
 configuration isolation, Request presence, and subscription controls are
 engine-specific additions. The PHP `testSameSchemaAndSameQueryHaveSameKeys`
-rebuilds its container while retaining cache; that cross-container warm-hit claim
-is intentionally **not** made here. PHP's omitted root data envelope is not copied;
+rebuilds its container while retaining cache; explicit identity now covers the
+equivalent process-local rebuild assertion. PHP's omitted root data envelope is not copied;
 async-graphql retains its native `data: null` representation.
 
 ## Development red/green record

@@ -115,6 +115,107 @@ fn setup() -> (Arc<Store>, Arc<AtomicUsize>, CachedValidation) {
     (store, checks, extension)
 }
 
+// ValidationCachingTest::testSameSchemaAndSameQueryHaveSameKeys rebuilds the
+// application container. The explicit revision also owns structural extensions.
+#[tokio::test]
+async fn equivalent_rebuilt_schemas_reuse_successful_proofs() {
+    let (store, checks, mut extension) = setup();
+    extension.cache = extension
+        .cache
+        .with_schema_identity("rules-and-extensions-v1");
+    for _ in 0..2 {
+        let schema = Schema::build(Query, EmptyMutation, EmptySubscription)
+            .extension(extension.clone())
+            .finish();
+        assert_eq!(
+            schema
+                .execute("{ echo(n: 1) }")
+                .await
+                .into_result()
+                .unwrap()
+                .data,
+            value!({"echo": 1})
+        );
+    }
+    assert_eq!(checks.load(Ordering::SeqCst), 1);
+    assert_eq!(store.writes.load(Ordering::SeqCst), 1);
+}
+
+#[tokio::test]
+async fn rebuilt_proofs_reject_schema_configuration_and_extension_changes() {
+    let (store, checks, mut extension) = setup();
+    extension.cache = extension.cache.with_schema_identity("extensions-v1");
+    let schema = Schema::build(Query, EmptyMutation, EmptySubscription)
+        .extension(extension.clone())
+        .finish();
+    assert!(schema.execute("{ echo(n: 1) }").await.errors.is_empty());
+    drop(schema);
+    let restricted = Schema::build(Query, EmptyMutation, EmptySubscription)
+        .extension(extension.clone())
+        .limit_depth(0)
+        .finish();
+    assert_eq!(
+        restricted.execute("{ echo(n: 1) }").await.errors[0].message,
+        "Query is nested too deep."
+    );
+    assert_eq!(store.writes.load(Ordering::SeqCst), 1);
+    struct Other;
+    #[Object(name = "Query")]
+    impl Other {
+        async fn other(&self) -> bool {
+            true
+        }
+    }
+    let changed = Schema::build(Other, EmptyMutation, EmptySubscription)
+        .extension(extension.clone())
+        .finish();
+    for _ in 0..2 {
+        assert!(!changed.execute("{ echo(n: 1) }").await.errors.is_empty());
+    }
+    assert_eq!(store.writes.load(Ordering::SeqCst), 1);
+    extension.cache = extension.cache.with_schema_identity("extensions-v2");
+    let rebuilt = Schema::build(Query, EmptyMutation, EmptySubscription)
+        .extension(extension)
+        .finish();
+    assert!(rebuilt.execute("{ echo(n: 1) }").await.errors.is_empty());
+    assert_eq!(checks.load(Ordering::SeqCst), 5);
+    assert_eq!(store.writes.load(Ordering::SeqCst), 2);
+}
+
+#[cfg(feature = "dynamic-schema")]
+#[tokio::test]
+async fn rebuilt_proofs_rerun_new_mutable_scalar_predicates() {
+    use async_graphql::dynamic::{
+        Field, FieldFuture, FieldValue, InputValue, Object, Scalar, Schema as DynamicSchema,
+        TypeRef,
+    };
+    use std::sync::atomic::AtomicBool;
+    let (store, checks, mut extension) = setup();
+    extension.cache = extension.cache.with_schema_identity("extensions-v1");
+    let allowed = Arc::new(AtomicBool::new(true));
+    for enabled in [true, false] {
+        allowed.store(enabled, Ordering::SeqCst);
+        let gate = allowed.clone();
+        let schema = DynamicSchema::build("Query", None, None)
+            .register(
+                Object::new("Query").field(
+                    Field::new("echo", TypeRef::named_nn(TypeRef::INT), |_| {
+                        FieldFuture::Value(Some(FieldValue::value(1)))
+                    })
+                    .argument(InputValue::new("n", TypeRef::named("Mutable"))),
+                ),
+            )
+            .register(Scalar::new("Mutable").input_validator(move |_| gate.load(Ordering::SeqCst)))
+            .extension(extension.clone())
+            .finish()
+            .unwrap();
+        let response = schema.execute("{ echo(n: 1) }").await;
+        assert_eq!(response.errors.is_empty(), enabled, "{response:?}");
+    }
+    assert_eq!(checks.load(Ordering::SeqCst), 1);
+    assert_eq!(store.writes.load(Ordering::SeqCst), 1);
+}
+
 #[tokio::test]
 async fn warm_hit_reuses_actual_structural_validation_only() {
     let (store, checks, extension) = setup();
