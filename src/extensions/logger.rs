@@ -59,10 +59,12 @@ impl Extension for LoggerExtension {
                         }
                         match s {
                             PathSegment::Index(idx) => {
-                                write!(&mut path, "{}", idx).expect("writing to String cannot fail");
+                                write!(&mut path, "{}", idx)
+                                    .expect("writing to String cannot fail");
                             }
                             PathSegment::Field(name) => {
-                                write!(&mut path, "{}", name).expect("writing to String cannot fail");
+                                write!(&mut path, "{}", name)
+                                    .expect("writing to String cannot fail");
                             }
                         }
                     }

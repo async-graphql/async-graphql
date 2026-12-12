@@ -1,6 +1,10 @@
 #![cfg(all(feature = "dataloader", feature = "tokio"))]
 
-use std::{collections::HashMap, sync::{Arc, Mutex}, time::Duration};
+use std::{
+    collections::HashMap,
+    sync::{Arc, Mutex},
+    time::Duration,
+};
 
 use async_graphql::dataloader::{DataLoader, Loader};
 use futures_util::{future::BoxFuture, poll};
@@ -24,7 +28,10 @@ impl Loader<i32> for ControlledLoader {
 struct QueuedSpawner(Arc<Mutex<Vec<BoxFuture<'static, ()>>>>);
 
 impl futures_util::task::Spawn for QueuedSpawner {
-    fn spawn_obj(&self, future: futures_util::task::FutureObj<'static, ()>) -> Result<(), futures_util::task::SpawnError> {
+    fn spawn_obj(
+        &self,
+        future: futures_util::task::FutureObj<'static, ()>,
+    ) -> Result<(), futures_util::task::SpawnError> {
         self.0.lock().unwrap().push(Box::pin(future));
         Ok(())
     }
@@ -34,8 +41,12 @@ impl futures_util::task::Spawn for QueuedSpawner {
 async fn cancelled_receiver_does_not_prevent_other_batch_replies() {
     for fail in [false, true] {
         let tasks = Arc::new(Mutex::new(Vec::<BoxFuture<'static, ()>>::new()));
-        let loader = DataLoader::new(ControlledLoader(fail), QueuedSpawner(tasks.clone()),
-            async_graphql::runtime::TokioTimer::default()).delay(Duration::ZERO);
+        let loader = DataLoader::new(
+            ControlledLoader(fail),
+            QueuedSpawner(tasks.clone()),
+            async_graphql::runtime::TokioTimer::default(),
+        )
+        .delay(Duration::ZERO);
         let mut abandoned = Box::pin(loader.load_one(1));
         assert!(poll!(abandoned.as_mut()).is_pending());
         let mut live = Box::pin(loader.load_one(2));

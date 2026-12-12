@@ -2,8 +2,14 @@
 
 use std::{collections::HashMap, panic::AssertUnwindSafe, time::Duration};
 
-use async_graphql::{dataloader::{DataLoader, Loader}, runtime::TokioTimer};
-use futures_util::{FutureExt, task::{FutureObj, Spawn, SpawnError}};
+use async_graphql::{
+    dataloader::{DataLoader, Loader},
+    runtime::TokioTimer,
+};
+use futures_util::{
+    FutureExt,
+    task::{FutureObj, Spawn, SpawnError},
+};
 
 struct RejectSpawner;
 
@@ -31,11 +37,19 @@ async fn assert_rejected_spawn_is_reported(batch_size: usize) {
     let result = tokio::time::timeout(
         Duration::from_secs(1),
         AssertUnwindSafe(loader.load_one(1)).catch_unwind(),
-    ).await.expect("a rejected spawner must not leave a pending load");
+    )
+    .await
+    .expect("a rejected spawner must not leave a pending load");
     let panic = result.expect_err("a rejected spawner must report its failure");
-    let message = panic.downcast_ref::<String>().map(String::as_str)
-        .or_else(|| panic.downcast_ref::<&str>().copied()).unwrap_or("");
-    assert!(message.contains("DataLoader spawner rejected the load task"), "unexpected panic: {message}");
+    let message = panic
+        .downcast_ref::<String>()
+        .map(String::as_str)
+        .or_else(|| panic.downcast_ref::<&str>().copied())
+        .unwrap_or("");
+    assert!(
+        message.contains("DataLoader spawner rejected the load task"),
+        "unexpected panic: {message}"
+    );
 }
 
 #[tokio::test]
@@ -51,12 +65,16 @@ async fn rejected_delayed_spawn_does_not_hang() {
 #[cfg(feature = "apollo_persisted_queries")]
 #[tokio::test]
 async fn duplicate_persisted_query_keeps_the_first_document() {
-    use async_graphql::extensions::apollo_persisted_queries::{CacheStorage, LruCacheStorage};
-    use async_graphql::parser::parse_query;
+    use async_graphql::{
+        extensions::apollo_persisted_queries::{CacheStorage, LruCacheStorage},
+        parser::parse_query,
+    };
 
     let cache = LruCacheStorage::new(64);
     let original = parse_query("{ first }").unwrap();
     cache.set("same-key".into(), original.clone()).await;
-    cache.set("same-key".into(), parse_query("{ second }").unwrap()).await;
+    cache
+        .set("same-key".into(), parse_query("{ second }").unwrap())
+        .await;
     assert_eq!(cache.get("same-key".into()).await, Some(original));
 }

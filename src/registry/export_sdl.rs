@@ -215,23 +215,29 @@ impl Registry {
                     });
                 for (url, directives) in compose_directives {
                     writeln!(sdl, "extend schema @link(").expect("writing to String cannot fail");
-                    writeln!(sdl, "{}url: \"{}\"", tab(&options), url).expect("writing to String cannot fail");
-                    writeln!(sdl, "{}import: [{}]", tab(&options), directives.join(",")).expect("writing to String cannot fail");
+                    writeln!(sdl, "{}url: \"{}\"", tab(&options), url)
+                        .expect("writing to String cannot fail");
+                    writeln!(sdl, "{}import: [{}]", tab(&options), directives.join(","))
+                        .expect("writing to String cannot fail");
                     writeln!(sdl, ")").expect("writing to String cannot fail");
                     for name in directives {
-                        writeln!(sdl, "{}@composeDirective(name: {})", tab(&options), name).expect("writing to String cannot fail");
+                        writeln!(sdl, "{}@composeDirective(name: {})", tab(&options), name)
+                            .expect("writing to String cannot fail");
                     }
                     writeln!(sdl).expect("writing to String cannot fail");
                 }
             }
         } else {
             writeln!(sdl, "schema {{").expect("writing to String cannot fail");
-            writeln!(sdl, "{}query: {}", tab(&options), self.query_type).expect("writing to String cannot fail");
+            writeln!(sdl, "{}query: {}", tab(&options), self.query_type)
+                .expect("writing to String cannot fail");
             if let Some(mutation_type) = self.mutation_type.as_deref() {
-                writeln!(sdl, "{}mutation: {}", tab(&options), mutation_type).expect("writing to String cannot fail");
+                writeln!(sdl, "{}mutation: {}", tab(&options), mutation_type)
+                    .expect("writing to String cannot fail");
             }
             if let Some(subscription_type) = self.subscription_type.as_deref() {
-                writeln!(sdl, "{}subscription: {}", tab(&options), subscription_type).expect("writing to String cannot fail");
+                writeln!(sdl, "{}subscription: {}", tab(&options), subscription_type)
+                    .expect("writing to String cannot fail");
             }
             writeln!(sdl, "}}").expect("writing to String cannot fail");
         }
@@ -262,7 +268,8 @@ impl Registry {
             }
 
             if !field.args.is_empty() {
-                write!(sdl, "{}{}(", tab(&options), field.name).expect("writing to String cannot fail");
+                write!(sdl, "{}{}(", tab(&options), field.name)
+                    .expect("writing to String cannot fail");
 
                 let mut args = field.args.values().collect::<Vec<_>>();
                 if options.sorted_arguments {
@@ -295,7 +302,8 @@ impl Registry {
                         }
 
                         for tag in &arg.tags {
-                            write!(sdl, " @tag(name: \"{}\")", tag.replace('"', "\\\"")).expect("writing to String cannot fail");
+                            write!(sdl, " @tag(name: \"{}\")", tag.replace('"', "\\\""))
+                                .expect("writing to String cannot fail");
                         }
                     }
 
@@ -309,7 +317,8 @@ impl Registry {
                 }
                 write!(sdl, "): {}", field.ty).expect("writing to String cannot fail");
             } else {
-                write!(sdl, "{}{}: {}", tab(&options), field.name, field.ty).expect("writing to String cannot fail");
+                write!(sdl, "{}{}: {}", tab(&options), field.name, field.ty)
+                    .expect("writing to String cannot fail");
             }
 
             write_deprecated(sdl, &field.deprecation);
@@ -323,10 +332,12 @@ impl Registry {
                     write!(sdl, " @external").expect("writing to String cannot fail");
                 }
                 if let Some(requires) = &field.requires {
-                    write!(sdl, " @requires(fields: \"{}\")", requires).expect("writing to String cannot fail");
+                    write!(sdl, " @requires(fields: \"{}\")", requires)
+                        .expect("writing to String cannot fail");
                 }
                 if let Some(provides) = &field.provides {
-                    write!(sdl, " @provides(fields: \"{}\")", provides).expect("writing to String cannot fail");
+                    write!(sdl, " @provides(fields: \"{}\")", provides)
+                        .expect("writing to String cannot fail");
                 }
                 if field.shareable {
                     write!(sdl, " @shareable").expect("writing to String cannot fail");
@@ -335,10 +346,12 @@ impl Registry {
                     write!(sdl, " @inaccessible").expect("writing to String cannot fail");
                 }
                 for tag in &field.tags {
-                    write!(sdl, " @tag(name: \"{}\")", tag.replace('"', "\\\"")).expect("writing to String cannot fail");
+                    write!(sdl, " @tag(name: \"{}\")", tag.replace('"', "\\\""))
+                        .expect("writing to String cannot fail");
                 }
                 if let Some(from) = &field.override_from {
-                    write!(sdl, " @override(from: \"{}\")", from).expect("writing to String cannot fail");
+                    write!(sdl, " @override(from: \"{}\")", from)
+                        .expect("writing to String cannot fail");
                 }
 
                 if !&field.requires_scopes.is_empty() {
@@ -388,7 +401,8 @@ impl Registry {
                             write!(sdl, " @inaccessible").expect("writing to String cannot fail");
                         }
                         for tag in tags {
-                            write!(sdl, " @tag(name: \"{}\")", tag.replace('"', "\\\"")).expect("writing to String cannot fail");
+                            write!(sdl, " @tag(name: \"{}\")", tag.replace('"', "\\\""))
+                                .expect("writing to String cannot fail");
                         }
                         if !requires_scopes.is_empty() {
                             write_requires_scopes(sdl, requires_scopes);
@@ -453,15 +467,18 @@ impl Registry {
                 self.write_implements(sdl, name);
 
                 for directive_invocation in raw_directives {
-                    write!(sdl, " {}", directive_invocation.sdl()).expect("writing to String cannot fail");
+                    write!(sdl, " {}", directive_invocation.sdl())
+                        .expect("writing to String cannot fail");
                 }
 
                 if options.federation {
                     if let Some(keys) = keys {
                         for key in keys {
-                            write!(sdl, " @key(fields: \"{}\"", key).expect("writing to String cannot fail");
+                            write!(sdl, " @key(fields: \"{}\"", key)
+                                .expect("writing to String cannot fail");
                             if !resolvable {
-                                write!(sdl, ", resolvable: false").expect("writing to String cannot fail");
+                                write!(sdl, ", resolvable: false")
+                                    .expect("writing to String cannot fail");
                             }
                             write!(sdl, ")").expect("writing to String cannot fail");
                         }
@@ -479,7 +496,8 @@ impl Registry {
                     }
 
                     for tag in tags {
-                        write!(sdl, " @tag(name: \"{}\")", tag.replace('"', "\\\"")).expect("writing to String cannot fail");
+                        write!(sdl, " @tag(name: \"{}\")", tag.replace('"', "\\\""))
+                            .expect("writing to String cannot fail");
                     }
 
                     if !requires_scopes.is_empty() {
@@ -515,7 +533,8 @@ impl Registry {
                 if options.federation {
                     if let Some(keys) = keys {
                         for key in keys {
-                            write!(sdl, " @key(fields: \"{}\")", key).expect("writing to String cannot fail");
+                            write!(sdl, " @key(fields: \"{}\")", key)
+                                .expect("writing to String cannot fail");
                         }
                     }
                     if *inaccessible {
@@ -523,7 +542,8 @@ impl Registry {
                     }
 
                     for tag in tags {
-                        write!(sdl, " @tag(name: \"{}\")", tag.replace('"', "\\\"")).expect("writing to String cannot fail");
+                        write!(sdl, " @tag(name: \"{}\")", tag.replace('"', "\\\""))
+                            .expect("writing to String cannot fail");
                     }
 
                     if !requires_scopes.is_empty() {
@@ -561,7 +581,8 @@ impl Registry {
                         write!(sdl, " @inaccessible").expect("writing to String cannot fail");
                     }
                     for tag in tags {
-                        write!(sdl, " @tag(name: \"{}\")", tag.replace('"', "\\\"")).expect("writing to String cannot fail");
+                        write!(sdl, " @tag(name: \"{}\")", tag.replace('"', "\\\""))
+                            .expect("writing to String cannot fail");
                     }
 
                     if !requires_scopes.is_empty() {
@@ -584,7 +605,8 @@ impl Registry {
                     if let Some(description) = &value.description {
                         write_description(sdl, options, 1, description);
                     }
-                    write!(sdl, "{}{}", tab(&options), value.name).expect("writing to String cannot fail");
+                    write!(sdl, "{}{}", tab(&options), value.name)
+                        .expect("writing to String cannot fail");
                     write_deprecated(sdl, &value.deprecation);
 
                     if options.federation {
@@ -593,7 +615,8 @@ impl Registry {
                         }
 
                         for tag in &value.tags {
-                            write!(sdl, " @tag(name: \"{}\")", tag.replace('"', "\\\"")).expect("writing to String cannot fail");
+                            write!(sdl, " @tag(name: \"{}\")", tag.replace('"', "\\\""))
+                                .expect("writing to String cannot fail");
                         }
                     }
 
@@ -630,7 +653,8 @@ impl Registry {
                         write!(sdl, " @inaccessible").expect("writing to String cannot fail");
                     }
                     for tag in tags {
-                        write!(sdl, " @tag(name: \"{}\")", tag.replace('"', "\\\"")).expect("writing to String cannot fail");
+                        write!(sdl, " @tag(name: \"{}\")", tag.replace('"', "\\\""))
+                            .expect("writing to String cannot fail");
                     }
                 }
 
@@ -656,7 +680,8 @@ impl Registry {
                             write!(sdl, " @inaccessible").expect("writing to String cannot fail");
                         }
                         for tag in &field.tags {
-                            write!(sdl, " @tag(name: \"{}\")", tag.replace('"', "\\\"")).expect("writing to String cannot fail");
+                            write!(sdl, " @tag(name: \"{}\")", tag.replace('"', "\\\""))
+                                .expect("writing to String cannot fail");
                         }
                     }
                     for directive in &field.directive_invocations {
@@ -686,7 +711,8 @@ impl Registry {
                         write!(sdl, " @inaccessible").expect("writing to String cannot fail");
                     }
                     for tag in tags {
-                        write!(sdl, " @tag(name: \"{}\")", tag.replace('"', "\\\"")).expect("writing to String cannot fail");
+                        write!(sdl, " @tag(name: \"{}\")", tag.replace('"', "\\\""))
+                            .expect("writing to String cannot fail");
                     }
                 }
 
@@ -739,7 +765,8 @@ pub(super) fn write_description(
         writeln!(sdl, "{tabs}\"{description}\"").expect("writing to String cannot fail");
     } else {
         let description = description.replace('\n', &format!("\n{tabs}"));
-        writeln!(sdl, "{tabs}\"\"\"\n{tabs}{description}\n{tabs}\"\"\"").expect("writing to String cannot fail");
+        writeln!(sdl, "{tabs}\"\"\"\n{tabs}{description}\n{tabs}\"\"\"")
+            .expect("writing to String cannot fail");
     }
 }
 
@@ -760,7 +787,8 @@ fn write_input_value(sdl: &mut String, input_value: &MetaInputValue) {
 fn write_deprecated(sdl: &mut String, deprecation: &Deprecation) {
     if let Deprecation::Deprecated { reason } = deprecation {
         let _ = match reason {
-            Some(reason) => write!(sdl, " @deprecated(reason: \"{}\")", escape_string(reason)).expect("writing to String cannot fail"),
+            Some(reason) => write!(sdl, " @deprecated(reason: \"{}\")", escape_string(reason))
+                .expect("writing to String cannot fail"),
             None => write!(sdl, " @deprecated").expect("writing to String cannot fail"),
         };
     }
