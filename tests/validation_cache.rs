@@ -185,11 +185,12 @@ async fn rebuilt_proofs_reject_schema_configuration_and_extension_changes() {
 #[cfg(feature = "dynamic-schema")]
 #[tokio::test]
 async fn rebuilt_proofs_rerun_new_mutable_scalar_predicates() {
+    use std::sync::atomic::AtomicBool;
+
     use async_graphql::dynamic::{
         Field, FieldFuture, FieldValue, InputValue, Object, Scalar, Schema as DynamicSchema,
         TypeRef,
     };
-    use std::sync::atomic::AtomicBool;
     let (store, checks, mut extension) = setup();
     extension.cache = extension.cache.with_schema_identity("extensions-v1");
     let allowed = Arc::new(AtomicBool::new(true));

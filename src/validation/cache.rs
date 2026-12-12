@@ -115,7 +115,8 @@ impl ValidationCache {
 
 // Exact owned inputs read by structural_rules and VisitorContext. This is not
 // exported SDL: introspection fields, directive argument defaults and interface
-// relationships must also participate. Runtime predicates stay on the live path.
+// relationships must also participate. Runtime predicates stay on the live
+// path.
 type InputShape = (String, String, String, Option<String>);
 
 #[derive(PartialEq, Eq)]
