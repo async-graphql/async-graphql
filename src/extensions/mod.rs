@@ -273,8 +273,8 @@ impl NextValidation<'_> {
     /// Opt into caching structural checks only for this request.
     ///
     /// Remaining validation extensions still run. Variables, scalar predicates,
-    /// operation selection, coercion and complexity/depth checks are not cached.
-    /// Only one extension may select storage in a validation chain.
+    /// operation selection, coercion and complexity/depth checks are not
+    /// cached. Only one extension may select storage in a validation chain.
     pub async fn run_with_cache(
         self,
         ctx: &ExtensionContext<'_>,
@@ -324,7 +324,8 @@ pub struct NextValidationStructure<'a> {
 }
 
 impl NextValidationStructure<'_> {
-    /// Run the next structural-validation hook, or the engine's structural rules.
+    /// Run the next structural-validation hook, or the engine's structural
+    /// rules.
     pub async fn run(self, ctx: &ExtensionContext<'_>) -> Result<(), Vec<ServerError>> {
         if let Some((first, next)) = self.chain.split_first() {
             first

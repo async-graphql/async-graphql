@@ -6,9 +6,10 @@ use async_graphql::{
     value,
 };
 
-// This compatibility bridge deliberately uses the old public shared-validator API
-// on the unfixed engine. The additive inherent methods take precedence once added,
-// keeping the exact test/expectations executable across the red/green pair.
+// This compatibility bridge deliberately uses the old public shared-validator
+// API on the unfixed engine. The additive inherent methods take precedence once
+// added, keeping the exact test/expectations executable across the red/green
+// pair.
 #[allow(dead_code)]
 trait DirectionalValidation {
     fn input_validator(self, validator: impl Fn(&Value) -> bool + Send + Sync + 'static) -> Self;

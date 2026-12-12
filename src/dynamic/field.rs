@@ -120,21 +120,24 @@ impl<'a> FieldValue<'a> {
     /// This stores a caller-produced error; it does not report it or run a
     /// serializer. Conversion into [`Error`] happens at construction. When the
     /// value is reached during completion, the engine assigns the current alias
-    /// and list-index path and applies the declared nullability: a nullable item
-    /// becomes null, while a non-null item propagates the same error upward.
-    /// The message, extensions and source are preserved. Callers must provide a
-    /// client-safe error, just as for a resolver returning `Err`.
+    /// and list-index path and applies the declared nullability: a nullable
+    /// item becomes null, while a non-null item propagates the same error
+    /// upward. The message, extensions and source are preserved. Callers
+    /// must provide a client-safe error, just as for a resolver returning
+    /// `Err`.
     ///
     /// In a fallible list conversion, retain each failed item with this method
-    /// instead of using `?` to fail the whole list resolver. The engine does not
-    /// rerun that conversion. Return errors directly, without `with_type`; this
-    /// is a failure value, not object data. Separate selected locations still
-    /// report their own errors; there is no global error deduplication.
+    /// instead of using `?` to fail the whole list resolver. The engine does
+    /// not rerun that conversion. Return errors directly, without
+    /// `with_type`; this is a failure value, not object data. Separate
+    /// selected locations still report their own errors; there is no global
+    /// error deduplication.
     ///
     /// ```
     /// use async_graphql::{Error, dynamic::FieldValue};
     ///
-    /// let results: Vec<Result<i32, Error>> = vec![Ok(1), Err(Error::new("Cannot serialize item")), Ok(3)];
+    /// let results: Vec<Result<i32, Error>> =
+    ///     vec![Ok(1), Err(Error::new("Cannot serialize item")), Ok(3)];
     /// let values = FieldValue::list(results.into_iter().map(|result| match result {
     ///     Ok(value) => FieldValue::value(value),
     ///     Err(error) => FieldValue::error(error),

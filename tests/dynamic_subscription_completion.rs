@@ -1,7 +1,8 @@
 //! Additional native engine prerequisite, not a PHP test port.
-//! Keep this acceptance regression active: nullable subscription events must not
-//! descend into object children or manufacture non-null child errors. Root
-//! fragment selection must execute the same real subscription field as a direct selection.
+//! Keep this acceptance regression active: nullable subscription events must
+//! not descend into object children or manufacture non-null child errors. Root
+//! fragment selection must execute the same real subscription field as a direct
+//! selection.
 use async_graphql::{
     Value,
     dynamic::{

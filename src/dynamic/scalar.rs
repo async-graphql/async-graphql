@@ -105,7 +105,8 @@ impl Scalar {
         }
     }
 
-    /// Set the input-only validator, overriding the shared validator for inputs.
+    /// Set the input-only validator, overriding the shared validator for
+    /// inputs.
     ///
     /// This predicate validates literals, defaults and variable values. It does
     /// not transform values; parsing/coercion remains the resolver's concern.
@@ -120,7 +121,8 @@ impl Scalar {
         }
     }
 
-    /// Set the output-only validator, overriding the shared validator for outputs.
+    /// Set the output-only validator, overriding the shared validator for
+    /// outputs.
     ///
     /// This predicate validates the value returned by the resolver. It does not
     /// serialize or transform that value.

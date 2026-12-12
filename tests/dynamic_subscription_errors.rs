@@ -202,6 +202,7 @@ async fn concurrent_subscription_requests_keep_context_and_errors_isolated() {
 #[tokio::test]
 async fn interleaved_root_streams_cannot_drain_each_others_errors() {
     use std::{sync::Arc, time::Duration};
+
     use tokio::sync::Notify;
 
     #[derive(Clone, Default)]

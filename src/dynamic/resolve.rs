@@ -378,7 +378,8 @@ pub(super) fn collect_fields(
     ctx: &ContextSelectionSet<'_>,
     visited_fragments: &mut HashSet<Name>,
 ) -> ServerResult<()> {
-    // prepare_request has already applied @skip/@include to operations and fragments.
+    // prepare_request has already applied @skip/@include to operations and
+    // fragments.
     for selection in &ctx.item.node.items {
         match &selection.node {
             Selection::Field(field) => {

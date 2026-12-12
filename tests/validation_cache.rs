@@ -1,28 +1,37 @@
 //! Adapts enabled/disabled, successful-result-only and query/schema isolation
-//! semantics from nuwave/lighthouse tests/Integration/ValidationCachingTest.php,
-//! v6.72.5, commit 574cdcfe20331cb8bb8c3a82288a3d78f9656561.
-//! Variable, mutable-predicate, parsed-document and configuration cases are
-//! engine-specific additions, not claims about the original PHP suite.
+//! semantics from nuwave/lighthouse
+//! tests/Integration/ValidationCachingTest.php, v6.72.5, commit
+//! 574cdcfe20331cb8bb8c3a82288a3d78f9656561. Variable, mutable-predicate,
+//! parsed-document and configuration cases are engine-specific additions, not
+//! claims about the original PHP suite.
 //!
 //! MIT License. Copyright (c) 2018 Christopher Moore.
 //!
 //! Permission is hereby granted, free of charge, to any person obtaining a copy
-//! of this software and associated documentation files (the "Software"), to deal
-//! in the Software without restriction, including without limitation the rights
-//! to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-//! copies of the Software, and to permit persons to whom the Software is
+//! of this software and associated documentation files (the "Software"), to
+//! deal in the Software without restriction, including without limitation the
+//! rights to use, copy, modify, merge, publish, distribute, sublicense, and/or
+//! sell copies of the Software, and to permit persons to whom the Software is
 //! furnished to do so, subject to the following conditions:
 //!
-//! The above copyright notice and this permission notice shall be included in all
-//! copies or substantial portions of the Software.
+//! The above copyright notice and this permission notice shall be included in
+//! all copies or substantial portions of the Software.
 //!
 //! THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
 //! IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
 //! FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
 //! AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-//! LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-//! OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-//! SOFTWARE.
+//! LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
+//! FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS
+//! IN THE SOFTWARE.
+
+use std::{
+    collections::HashMap,
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicUsize, Ordering},
+    },
+};
 
 use async_graphql::{
     Context, EmptyMutation, EmptySubscription, Object, Schema, ServerError, ValidationCache,
@@ -31,13 +40,6 @@ use async_graphql::{
         Extension, ExtensionContext, ExtensionFactory, NextValidation, NextValidationStructure,
     },
     value,
-};
-use std::{
-    collections::HashMap,
-    sync::{
-        Arc, Mutex,
-        atomic::{AtomicUsize, Ordering},
-    },
 };
 
 #[derive(Default)]
@@ -322,11 +324,12 @@ async fn disabled_cache_and_response_data_are_not_cached() {
 #[cfg(feature = "dynamic-schema")]
 #[tokio::test]
 async fn warm_dynamic_hit_rechecks_mutable_literal_and_default_scalar_predicates() {
+    use std::sync::atomic::AtomicBool;
+
     use async_graphql::dynamic::{
         Field, FieldFuture, FieldValue, InputValue, Object, Scalar, Schema as DynamicSchema,
         TypeRef,
     };
-    use std::sync::atomic::AtomicBool;
     let (store, checks, extension) = setup();
     let allowed = Arc::new(AtomicBool::new(true));
     let gate = allowed.clone();
@@ -357,11 +360,13 @@ async fn warm_dynamic_hit_rechecks_mutable_literal_and_default_scalar_predicates
 #[cfg(feature = "dynamic-schema")]
 #[tokio::test]
 async fn parsed_literal_kinds_cannot_collide_through_lossy_json_serialization() {
-    use async_graphql::dynamic::{
-        Field, FieldFuture, FieldValue, InputValue, Object, Scalar, Schema as DynamicSchema,
-        TypeRef,
+    use async_graphql::{
+        dynamic::{
+            Field, FieldFuture, FieldValue, InputValue, Object, Scalar, Schema as DynamicSchema,
+            TypeRef,
+        },
+        parser::types::{DocumentOperations, Selection},
     };
-    use async_graphql::parser::types::{DocumentOperations, Selection};
     let (store, checks, extension) = setup();
     let query = Object::new("Query").field(
         Field::new("echo", TypeRef::named_nn(TypeRef::INT), |_| {

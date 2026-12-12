@@ -25,11 +25,11 @@ pub struct SubscriptionFieldFuture<'a>(pub(crate) BoxResolveFut<'a>);
 impl<'a> SubscriptionFieldFuture<'a> {
     /// Create a ResolverFuture
     ///
-    /// Each successful stream item is completed using the field's declared type.
-    /// [`FieldValue::NULL`] denotes a null event result, not an object placeholder;
-    /// a non-null field reports a completion error for it. For a payload-free
-    /// object event whose fields should still resolve, use
-    /// `FieldValue::owned_any(())` instead.
+    /// Each successful stream item is completed using the field's declared
+    /// type. [`FieldValue::NULL`] denotes a null event result, not an
+    /// object placeholder; a non-null field reports a completion error for
+    /// it. For a payload-free object event whose fields should still
+    /// resolve, use `FieldValue::owned_any(())` instead.
     pub fn new<Fut, S, T>(future: Fut) -> Self
     where
         Fut: Future<Output = Result<S>> + Send + 'a,

@@ -9,12 +9,12 @@ use crate::{
 /// An engine-issued successful structural-validation proof.
 ///
 /// Entries are process-local and bound to the exact immutable schema instance,
-/// typed parsed-document structure and validation configuration. Source positions
-/// follow the parser's position-insensitive equality; errors are never cached.
-/// Literal/default predicates still run every time. Entries cannot be constructed or
-/// deserialized by a cache. No variables, coercion results or resolver data are
-/// retained. Rebuilding a schema deliberately invalidates its entries, even when
-/// the new schema has identical SDL.
+/// typed parsed-document structure and validation configuration. Source
+/// positions follow the parser's position-insensitive equality; errors are
+/// never cached. Literal/default predicates still run every time. Entries
+/// cannot be constructed or deserialized by a cache. No variables, coercion
+/// results or resolver data are retained. Rebuilding a schema deliberately
+/// invalidates its entries, even when the new schema has identical SDL.
 #[derive(Clone)]
 pub struct ValidationCacheEntry {
     pub(crate) schema: Weak<SchemaEnvInner>,
@@ -26,17 +26,18 @@ pub struct ValidationCacheEntry {
 
 /// Application-owned storage for successful structural-validation proofs.
 ///
-/// Implementations choose capacity, TTL, eviction and cache-failure policy. Bound
-/// retention and do not block the executor. Keys contain the request query text;
-/// do not log them as public metadata. The engine verifies entry identity even
-/// when storage returns a proof for the wrong key/schema.
+/// Implementations choose capacity, TTL, eviction and cache-failure policy.
+/// Bound retention and do not block the executor. Keys contain the request
+/// query text; do not log them as public metadata. The engine verifies entry
+/// identity even when storage returns a proof for the wrong key/schema.
 #[async_trait::async_trait]
 pub trait ValidationCacheStorage: Send + Sync + 'static {
     /// Load a previously stored proof, or return `None` for a miss.
     async fn get(&self, key: &str) -> Option<ValidationCacheEntry>;
 
-    /// Retain a proof after structural, argument/default and cost checks succeed.
-    /// Operation selection and resolver input coercion still execute afterward.
+    /// Retain a proof after structural, argument/default and cost checks
+    /// succeed. Operation selection and resolver input coercion still
+    /// execute afterward.
     async fn insert(&self, key: String, entry: ValidationCacheEntry);
 }
 
@@ -46,25 +47,33 @@ pub trait ValidationCacheStorage: Send + Sync + 'static {
 /// validation hook. Request-dependent rules and validation metrics still run on
 /// every request. Without that opt-in, validation behavior is unchanged.
 ///
-/// Unlike ordinary validation, the opted-in path reports structural errors before
-/// evaluating request-dependent rules. No custom scalar or cost predicate is
-/// assumed pure. Cache entries are not portable across schema rebuilds/processes.
+/// Unlike ordinary validation, the opted-in path reports structural errors
+/// before evaluating request-dependent rules. No custom scalar or cost
+/// predicate is assumed pure. Cache entries are not portable across schema
+/// rebuilds/processes.
 ///
 /// ```
 /// use std::sync::Arc;
-/// use async_graphql::{ValidationCache, ValidationCacheStorage, ValidationResult, ServerError};
-/// use async_graphql::extensions::{Extension, ExtensionContext, ExtensionFactory, NextValidation};
+///
+/// use async_graphql::{
+///     ServerError, ValidationCache, ValidationCacheStorage, ValidationResult,
+///     extensions::{Extension, ExtensionContext, ExtensionFactory, NextValidation},
+/// };
 ///
 /// #[derive(Clone)]
 /// struct CachedValidation(ValidationCache);
 /// impl ExtensionFactory for CachedValidation {
-///     fn create(&self) -> Arc<dyn Extension> { Arc::new(self.clone()) }
+///     fn create(&self) -> Arc<dyn Extension> {
+///         Arc::new(self.clone())
+///     }
 /// }
 /// #[async_trait::async_trait]
 /// impl Extension for CachedValidation {
-///     async fn validation(&self, ctx: &ExtensionContext<'_>, next: NextValidation<'_>)
-///         -> Result<ValidationResult, Vec<ServerError>>
-///     {
+///     async fn validation(
+///         &self,
+///         ctx: &ExtensionContext<'_>,
+///         next: NextValidation<'_>,
+///     ) -> Result<ValidationResult, Vec<ServerError>> {
 ///         next.run_with_cache(ctx, self.0.clone()).await
 ///     }
 /// }
