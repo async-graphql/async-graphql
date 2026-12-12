@@ -176,12 +176,14 @@ impl<T> DataLoaderInner<T> {
                     for key in &keys {
                         res.extend(values.get(key).map(|value| (key.clone(), value.clone())));
                     }
-                    sender.tx.send(Ok(res)).ok();
+                    // A cancelled caller has dropped its receiver; other callers still need their replies.
+                    drop(sender.tx.send(Ok(res)));
                 }
             }
             Err(err) => {
                 for (_, sender) in senders {
-                    sender.tx.send(Err(err.clone())).ok();
+                    // A cancelled caller has dropped its receiver; other callers still need their replies.
+                    drop(sender.tx.send(Err(err.clone())));
                 }
             }
         }
@@ -287,6 +289,10 @@ impl<T, C: CacheFactory> DataLoader<T, C> {
     }
 
     /// Use this `DataLoader` load a data.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the configured spawner rejects the load task.
     #[cfg_attr(feature = "tracing", instrument(skip_all))]
     pub async fn load_one<K>(&self, key: K) -> Result<Option<T::Value>, T::Error>
     where
@@ -298,6 +304,10 @@ impl<T, C: CacheFactory> DataLoader<T, C> {
     }
 
     /// Use this `DataLoader` to load some data.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the configured spawner rejects the load task.
     #[cfg_attr(feature = "tracing", instrument(skip_all))]
     pub async fn load_many<K, I>(&self, keys: I) -> Result<HashMap<K, T::Value>, T::Error>
     where
@@ -380,7 +390,9 @@ impl<T, C: CacheFactory> DataLoader<T, C> {
                     .instrument(info_span!("immediate_load"))
                     .in_current_span();
 
-                let _ = self.spawner.spawn(task);
+                self.spawner
+                    .spawn(task)
+                    .expect("DataLoader spawner rejected the load task");
             }
             Action::StartFetch => {
                 let inner = self.inner.clone();
@@ -403,7 +415,9 @@ impl<T, C: CacheFactory> DataLoader<T, C> {
                 };
                 #[cfg(feature = "tracing")]
                 let task = task.instrument(info_span!("start_fetch")).in_current_span();
-                let _ = self.spawner.spawn(task);
+                self.spawner
+                    .spawn(task)
+                    .expect("DataLoader spawner rejected the load task");
             }
             Action::Delay => {}
         }
