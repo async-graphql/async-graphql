@@ -1,4 +1,4 @@
-use std::{borrow::Cow, fmt, fmt::Debug, sync::Arc};
+use std::{borrow::Cow, collections::HashSet, fmt, fmt::Debug, sync::Arc};
 
 use futures_util::{
     Future, FutureExt, Stream, StreamExt, TryStreamExt, future::BoxFuture, stream::BoxStream,
@@ -10,10 +10,9 @@ use crate::{
     Value,
     dynamic::{
         FieldValue, InputValue, ObjectAccessor, ResolverContext, Schema, SchemaError, TypeRef,
-        resolve::resolve,
+        resolve::{collect_fields, resolve},
     },
     extensions::ResolveInfo,
-    parser::types::Selection,
     registry::{Deprecation, MetaField, MetaType, Registry},
     subscription::BoxFieldStream,
 };
@@ -25,6 +24,12 @@ pub struct SubscriptionFieldFuture<'a>(pub(crate) BoxResolveFut<'a>);
 
 impl<'a> SubscriptionFieldFuture<'a> {
     /// Create a ResolverFuture
+    ///
+    /// Each successful stream item is completed using the field's declared
+    /// type. [`FieldValue::NULL`] denotes a null event result, not an
+    /// object placeholder; a non-null field reports a completion error for
+    /// it. For a payload-free object event whose fields should still
+    /// resolve, use `FieldValue::owned_any(())` instead.
     pub fn new<Fut, S, T>(future: Fut) -> Self
     where
         Fut: Future<Output = Result<S>> + Send + 'a,
@@ -200,10 +205,16 @@ impl Subscription {
         streams: &mut Vec<BoxFieldStream<'a>>,
         root_value: &'a FieldValue<'static>,
     ) {
-        for selection in &ctx.item.node.items {
-            if let Selection::Field(field) = &selection.node
-                && let Some(field_def) = self.fields.get(field.node.name.node.as_str())
-            {
+        let mut grouped_fields = IndexMap::new();
+        if let Err(err) = collect_fields(&mut grouped_fields, &self.name, ctx, &mut HashSet::new())
+        {
+            streams.push(
+                futures_util::stream::once(async move { Response::from_errors(vec![err]) }).boxed(),
+            );
+            return;
+        }
+        for field in grouped_fields.into_values() {
+            if let Some(field_def) = self.fields.get(field.node.name.node.as_str()) {
                 let schema = schema.clone();
                 let field_type = field_def.ty.clone();
                 let resolver_fn = field_def.resolver_fn.clone();
@@ -211,6 +222,7 @@ impl Subscription {
 
                 streams.push(
                     asynk_strim::try_stream_fn(move |mut yielder| async move {
+                        let field = &field;
                         let ctx_field = ctx.with_field(field);
                         let field_name = ctx_field.item.node.response_key().node.clone();
                         let arguments = ObjectAccessor(Cow::Owned(
@@ -219,8 +231,6 @@ impl Subscription {
                                 .arguments
                                 .iter()
                                 .map(|(name, value)| {
-                                    // Drop omitted variable-backed arguments instead of
-                                    // materializing them as `null`.
                                     ctx_field
                                         .resolve_input_value(value.clone())
                                         .map(|value| value.map(|value| (name.node.clone(), value)))
@@ -252,7 +262,9 @@ impl Subscription {
                                 let ctx_field = ctx_field.clone();
 
                                 async move {
+                                    let event_env = ctx_field.query_env.with_fresh_errors();
                                     let mut ctx_field = ctx_field.clone();
+                                    ctx_field.query_env = &event_env;
                                     ctx_field.execute_data = execute_data.as_ref();
                                     let ri = ResolveInfo {
                                         path_node: &QueryPathNode {
@@ -276,8 +288,12 @@ impl Subscription {
                                         is_for_introspection: false,
                                         field: &field.node,
                                     };
+                                    // An event's explicit null is absent output, not the
+                                    // object placeholder supported by query resolvers.
+                                    let event_value =
+                                        (value.as_value() != Some(&Value::Null)).then_some(&value);
                                     let resolve_fut =
-                                        resolve(&schema, &ctx_field, &field_type, Some(&value));
+                                        resolve(&schema, &ctx_field, &field_type, event_value);
                                     futures_util::pin_mut!(resolve_fut);
                                     let value = ctx_field
                                         .query_env
@@ -285,7 +301,7 @@ impl Subscription {
                                         .resolve(ri, &mut resolve_fut)
                                         .await;
 
-                                    match value {
+                                    let mut response = match value {
                                         Ok(value) => {
                                             let mut map = IndexMap::new();
                                             map.insert(
@@ -295,7 +311,11 @@ impl Subscription {
                                             Response::new(Value::Object(map))
                                         }
                                         Err(err) => Response::from_errors(vec![err]),
-                                    }
+                                    };
+                                    response.errors.extend(std::mem::take(
+                                        &mut *event_env.errors().lock().unwrap(),
+                                    ));
+                                    response
                                 }
                             };
                             let resp = ctx_field
@@ -303,11 +323,7 @@ impl Subscription {
                                 .extensions
                                 .execute(ctx_field.query_env.operation_name.as_deref(), f)
                                 .await;
-                            let is_err = !resp.errors.is_empty();
                             yielder.yield_ok(resp).await;
-                            if is_err {
-                                break;
-                            }
                         }
 
                         Ok(())

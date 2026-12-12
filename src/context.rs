@@ -263,7 +263,7 @@ pub struct QueryEnvInner {
 
 #[doc(hidden)]
 #[derive(Clone)]
-pub struct QueryEnv(Arc<QueryEnvInner>);
+pub struct QueryEnv(Arc<QueryEnvInner>, Option<Arc<Mutex<Vec<ServerError>>>>);
 
 impl Deref for QueryEnv {
     type Target = QueryEnvInner;
@@ -276,7 +276,16 @@ impl Deref for QueryEnv {
 impl QueryEnv {
     #[doc(hidden)]
     pub fn new(inner: QueryEnvInner) -> QueryEnv {
-        QueryEnv(Arc::new(inner))
+        QueryEnv(Arc::new(inner), None)
+    }
+
+    // Share request metadata/uploads, but never another event's completion errors.
+    pub(crate) fn with_fresh_errors(&self) -> Self {
+        Self(self.0.clone(), Some(Arc::default()))
+    }
+
+    pub(crate) fn errors(&self) -> &Mutex<Vec<ServerError>> {
+        self.1.as_deref().unwrap_or(&self.0.errors)
     }
 
     #[doc(hidden)]
@@ -367,7 +376,7 @@ impl<'a, T> ContextBase<'a, T> {
     /// When implementing `OutputType`, if an error occurs, call this function
     /// to report this error and return `Value::Null`.
     pub fn add_error(&self, error: ServerError) {
-        self.query_env.errors.lock().unwrap().push(error);
+        self.query_env.errors().lock().unwrap().push(error);
     }
 
     /// Gets the global data defined in the `Context` or `Schema`.

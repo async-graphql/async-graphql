@@ -14,7 +14,7 @@ mod tracing;
 use std::{
     any::{Any, TypeId},
     future::Future,
-    sync::Arc,
+    sync::{Arc, OnceLock},
 };
 
 use futures_util::{FutureExt, future::BoxFuture, stream::BoxStream};
@@ -28,7 +28,7 @@ pub use self::logger::Logger;
 pub use self::tracing::Tracing;
 use crate::{
     Data, DataContext, Error, QueryPathNode, Request, Response, Result, SDLExportOptions,
-    SchemaEnv, ServerError, ServerResult, ValidationResult, Value, Variables,
+    SchemaEnv, ServerError, ServerResult, ValidationCache, ValidationResult, Value, Variables,
     parser::types::{ExecutableDocument, Field},
 };
 
@@ -156,6 +156,9 @@ type RequestFut<'a> = &'a mut (dyn Future<Output = Response> + Send + Unpin);
 
 type ParseFut<'a> = &'a mut (dyn Future<Output = ServerResult<ExecutableDocument>> + Send + Unpin);
 
+type ValidationStructureFut<'a> =
+    &'a mut (dyn Future<Output = Result<(), Vec<ServerError>>> + Send + Unpin);
+
 type ValidationFut<'a> =
     &'a mut (dyn Future<Output = Result<ValidationResult, Vec<ServerError>>> + Send + Unpin);
 
@@ -263,9 +266,35 @@ impl NextParseQuery<'_> {
 pub struct NextValidation<'a> {
     chain: &'a [Arc<dyn Extension>],
     validation_fut: ValidationFut<'a>,
+    cache: Option<&'a OnceLock<ValidationCache>>,
 }
 
 impl NextValidation<'_> {
+    /// Opt into caching structural checks only for this request.
+    ///
+    /// Remaining validation extensions still run. Variables, scalar predicates,
+    /// operation selection, coercion and complexity/depth checks are not
+    /// cached. Only one extension may select storage in a validation chain.
+    pub async fn run_with_cache(
+        self,
+        ctx: &ExtensionContext<'_>,
+        cache: ValidationCache,
+    ) -> Result<ValidationResult, Vec<ServerError>> {
+        let Some(selected) = self.cache else {
+            return Err(vec![ServerError::new(
+                "Structural validation caching is unavailable in this validation context.",
+                None,
+            )]);
+        };
+        if selected.set(cache).is_err() {
+            return Err(vec![ServerError::new(
+                "Structural validation cache already selected for this request.",
+                None,
+            )]);
+        }
+        self.run(ctx).await
+    }
+
     /// Call the [Extension::validation] function of next extension.
     pub async fn run(
         self,
@@ -276,6 +305,33 @@ impl NextValidation<'_> {
                 .validation(
                     ctx,
                     NextValidation {
+                        chain: next,
+                        validation_fut: self.validation_fut,
+                        cache: self.cache,
+                    },
+                )
+                .await
+        } else {
+            self.validation_fut.await
+        }
+    }
+}
+
+/// The remainder of an opt-in structural-validation extension chain.
+pub struct NextValidationStructure<'a> {
+    chain: &'a [Arc<dyn Extension>],
+    validation_fut: ValidationStructureFut<'a>,
+}
+
+impl NextValidationStructure<'_> {
+    /// Run the next structural-validation hook, or the engine's structural
+    /// rules.
+    pub async fn run(self, ctx: &ExtensionContext<'_>) -> Result<(), Vec<ServerError>> {
+        if let Some((first, next)) = self.chain.split_first() {
+            first
+                .validation_structure(
+                    ctx,
+                    NextValidationStructure {
                         chain: next,
                         validation_fut: self.validation_fut,
                     },
@@ -414,6 +470,19 @@ pub trait Extension: Sync + Send + 'static {
         next.run(ctx, query, variables).await
     }
 
+    /// Called on a structural-cache miss when validation caching is opted into.
+    ///
+    /// The default forwards to engine rules. This stage excludes scalar
+    /// predicates, variables and complexity/depth calculation. It is not called
+    /// by ordinary uncached validation or for a verified warm cache hit.
+    async fn validation_structure(
+        &self,
+        ctx: &ExtensionContext<'_>,
+        next: NextValidationStructure<'_>,
+    ) -> Result<(), Vec<ServerError>> {
+        next.run(ctx).await
+    }
+
     /// Called at validation query.
     async fn validation(
         &self,
@@ -481,6 +550,10 @@ impl Extensions {
         self.query_data = Some(data);
     }
 
+    pub(crate) fn schema_env(&self) -> &SchemaEnv {
+        &self.schema_env
+    }
+
     #[inline]
     pub(crate) fn is_empty(&self) -> bool {
         self.extensions.is_empty()
@@ -537,8 +610,35 @@ impl Extensions {
         let next = NextValidation {
             chain: &self.extensions,
             validation_fut,
+            cache: None,
         };
         next.run(&self.create_context()).await
+    }
+
+    pub(crate) async fn validation_with_cache(
+        &self,
+        validation_fut: ValidationFut<'_>,
+        cache: &OnceLock<ValidationCache>,
+    ) -> Result<ValidationResult, Vec<ServerError>> {
+        NextValidation {
+            chain: &self.extensions,
+            validation_fut,
+            cache: Some(cache),
+        }
+        .run(&self.create_context())
+        .await
+    }
+
+    pub(crate) async fn validation_structure(
+        &self,
+        validation_fut: ValidationStructureFut<'_>,
+    ) -> Result<(), Vec<ServerError>> {
+        NextValidationStructure {
+            chain: &self.extensions,
+            validation_fut,
+        }
+        .run(&self.create_context())
+        .await
     }
 
     pub async fn execute<'a, 'b, F, T>(

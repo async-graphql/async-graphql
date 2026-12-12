@@ -214,12 +214,17 @@ where
                                 }
                             }
                             Some(WsMessage::Close(code, msg)) => {
-                                let _ = session
+                                if session
                                     .close(Some(actix_ws::CloseReason {
                                         code: actix_ws::CloseCode::from(code),
                                         description: Some(msg),
                                     }))
-                                    .await;
+                                    .await
+                                    .is_err()
+                                {
+                                    // The session is already closed; no receiver remains to notify.
+                                    return;
+                                }
                                 break;
                             }
                             None => break,

@@ -50,7 +50,9 @@ impl CacheStorage for LruCacheStorage {
     }
 
     async fn set(&self, key: String, query: ExecutableDocument) {
-        let _ = self.0.put_async(key, query).await;
+        // Duplicate keys retain the first document; eviction only discards cached data.
+        // Neither outcome prevents execution of the already parsed request.
+        drop(self.0.put_async(key, query).await);
     }
 }
 
