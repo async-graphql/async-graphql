@@ -302,6 +302,13 @@ impl Subscription {
                                         .extensions
                                         .resolve(ri, &mut resolve_fut)
                                         .await;
+                                    let value = match value {
+                                        Err(err) if field_type.is_nullable() => {
+                                            ctx_field.add_error(err);
+                                            Ok(None)
+                                        }
+                                        result => result,
+                                    };
 
                                     let mut response = match value {
                                         Ok(value) => {
