@@ -67,7 +67,7 @@ use std::{
     collections::{HashMap, HashSet},
     hash::Hash,
     sync::{
-        Arc,
+        Arc, Mutex,
         atomic::{AtomicBool, Ordering},
     },
     time::Duration,
@@ -91,21 +91,23 @@ struct ResSender<K: Send + Sync + Hash + Eq + Clone + 'static, T: Loader<K>> {
 }
 
 struct Requests<K: Send + Sync + Hash + Eq + Clone + 'static, T: Loader<K>> {
-    keys: HashSet<K>,
-    pending: Vec<(HashSet<K>, ResSender<K, T>)>,
+    batch: Arc<Mutex<PendingRequests<K, T>>>,
     cache_storage: Box<dyn CacheStorage<Key = K, Value = T::Value>>,
     disable_cache: bool,
 }
 
 type KeysAndSender<K, T> = (HashSet<K>, Vec<(HashSet<K>, ResSender<K, T>)>);
 
-impl<K: Send + Sync + Hash + Eq + Clone + 'static, T: Loader<K>> Requests<K, T> {
-    fn new<C: CacheFactory>(cache_factory: &C) -> Self {
+struct PendingRequests<K: Send + Sync + Hash + Eq + Clone + 'static, T: Loader<K>> {
+    keys: HashSet<K>,
+    pending: Vec<(HashSet<K>, ResSender<K, T>)>,
+}
+
+impl<K: Send + Sync + Hash + Eq + Clone + 'static, T: Loader<K>> PendingRequests<K, T> {
+    fn new() -> Self {
         Self {
-            keys: Default::default(),
+            keys: HashSet::new(),
             pending: Vec::new(),
-            cache_storage: cache_factory.create::<K, T::Value>(),
-            disable_cache: false,
         }
     }
 
@@ -114,6 +116,42 @@ impl<K: Send + Sync + Hash + Eq + Clone + 'static, T: Loader<K>> Requests<K, T> 
             std::mem::take(&mut self.keys),
             std::mem::take(&mut self.pending),
         )
+    }
+}
+
+struct DelayedBatch<K: Send + Sync + Hash + Eq + Clone + 'static, T: Loader<K>>(
+    Arc<Mutex<PendingRequests<K, T>>>,
+);
+
+impl<K: Send + Sync + Hash + Eq + Clone + 'static, T: Loader<K>> Drop for DelayedBatch<K, T> {
+    fn drop(&mut self) {
+        // Rejection or cancellation must close every queued reply. Poison recovery is
+        // only for draining, never for resuming normal access to an invalid queue.
+        let abandoned = self
+            .0
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .take();
+        drop(abandoned);
+    }
+}
+
+impl<K: Send + Sync + Hash + Eq + Clone + 'static, T: Loader<K>> Requests<K, T> {
+    fn new<C: CacheFactory>(cache_factory: &C) -> Self {
+        Self {
+            batch: Arc::new(Mutex::new(PendingRequests::new())),
+            cache_storage: cache_factory.create::<K, T::Value>(),
+            disable_cache: false,
+        }
+    }
+
+    fn take(&mut self) -> KeysAndSender<K, T> {
+        let batch = std::mem::replace(
+            &mut self.batch,
+            Arc::new(Mutex::new(PendingRequests::new())),
+        );
+        let mut batch = batch.lock().unwrap();
+        batch.take()
     }
 }
 
@@ -287,6 +325,10 @@ impl<T, C: CacheFactory> DataLoader<T, C> {
     }
 
     /// Use this `DataLoader` load a data.
+    ///
+    /// # Panics
+    ///
+    /// See [`Self::load_many`] for panic and post-unwind recovery behavior.
     #[cfg_attr(feature = "tracing", instrument(skip_all))]
     pub async fn load_one<K>(&self, key: K) -> Result<Option<T::Value>, T::Error>
     where
@@ -298,6 +340,16 @@ impl<T, C: CacheFactory> DataLoader<T, C> {
     }
 
     /// Use this `DataLoader` to load some data.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the configured spawner rejects or panics, or a load task ends
+    /// without delivering its batch. When unwinding is supported, dropping
+    /// a delayed task drains its queued batch and wakes its callers with a
+    /// panic. Later calls can schedule that batch again. Already detached
+    /// batches and newer queued batches are not cancelled by this cleanup.
+    /// The spawner must arrange execution or drop a rejected task; leaking
+    /// a task or falsely reporting acceptance cannot guarantee progress.
     #[cfg_attr(feature = "tracing", instrument(skip_all))]
     pub async fn load_many<K, I>(&self, keys: I) -> Result<HashMap<K, T::Value>, T::Error>
     where
@@ -307,7 +359,7 @@ impl<T, C: CacheFactory> DataLoader<T, C> {
     {
         enum Action<K: Send + Sync + Hash + Eq + Clone + 'static, T: Loader<K>> {
             ImmediateLoad(KeysAndSender<K, T>),
-            StartFetch,
+            StartFetch(DelayedBatch<K, T>),
             Delay,
         }
 
@@ -323,7 +375,6 @@ impl<T, C: CacheFactory> DataLoader<T, C> {
 
             let typed_requests = entry.downcast_mut::<Requests<K, T>>().unwrap();
 
-            let prev_count = typed_requests.keys.len();
             let mut keys_set = HashSet::new();
             let mut use_cache_values = HashMap::new();
 
@@ -346,9 +397,11 @@ impl<T, C: CacheFactory> DataLoader<T, C> {
                 return Ok(Default::default());
             }
 
-            typed_requests.keys.extend(keys_set.clone());
+            let mut batch = typed_requests.batch.lock().unwrap();
+            let prev_count = batch.keys.len();
+            batch.keys.extend(keys_set.clone());
             let (tx, rx) = oneshot::channel();
-            typed_requests.pending.push((
+            batch.pending.push((
                 keys_set,
                 ResSender {
                     use_cache_values,
@@ -356,12 +409,13 @@ impl<T, C: CacheFactory> DataLoader<T, C> {
                 },
             ));
 
-            if typed_requests.keys.len() >= self.max_batch_size {
+            if batch.keys.len() >= self.max_batch_size {
+                drop(batch);
                 (Action::ImmediateLoad(typed_requests.take()), rx)
             } else {
                 (
-                    if !typed_requests.keys.is_empty() && prev_count == 0 {
-                        Action::StartFetch
+                    if !batch.keys.is_empty() && prev_count == 0 {
+                        Action::StartFetch(DelayedBatch(typed_requests.batch.clone()))
                     } else {
                         Action::Delay
                     },
@@ -380,9 +434,11 @@ impl<T, C: CacheFactory> DataLoader<T, C> {
                     .instrument(info_span!("immediate_load"))
                     .in_current_span();
 
-                let _ = self.spawner.spawn(task);
+                self.spawner
+                    .spawn(task)
+                    .expect("DataLoader spawner rejected the load task");
             }
-            Action::StartFetch => {
+            Action::StartFetch(batch) => {
                 let inner = self.inner.clone();
                 let disable_cache = self.disable_cache.load(Ordering::SeqCst);
                 let delay = self.delay;
@@ -394,8 +450,15 @@ impl<T, C: CacheFactory> DataLoader<T, C> {
                     let keys = {
                         let mut entry = inner.requests.get_async(&tid).await.unwrap();
                         let typed_requests = entry.downcast_mut::<Requests<K, T>>().unwrap();
-                        typed_requests.take()
+                        // An immediate fetch may already own this generation. A late timer
+                        // must not take the newer queue that replaced it.
+                        if Arc::ptr_eq(&typed_requests.batch, &batch.0) {
+                            typed_requests.take()
+                        } else {
+                            (HashSet::new(), Vec::new())
+                        }
                     };
+                    drop(batch);
 
                     if !keys.0.is_empty() {
                         inner.do_load(disable_cache, keys).await
@@ -403,12 +466,15 @@ impl<T, C: CacheFactory> DataLoader<T, C> {
                 };
                 #[cfg(feature = "tracing")]
                 let task = task.instrument(info_span!("start_fetch")).in_current_span();
-                let _ = self.spawner.spawn(task);
+                self.spawner
+                    .spawn(task)
+                    .expect("DataLoader spawner rejected the load task");
             }
             Action::Delay => {}
         }
 
-        rx.await.unwrap()
+        rx.await
+            .expect("DataLoader load task ended before delivering its batch")
     }
 
     /// Feed some data into the cache.
