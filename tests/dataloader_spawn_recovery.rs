@@ -20,7 +20,6 @@ use futures_util::{
     future::BoxFuture,
     task::{FutureObj, Spawn, SpawnError},
 };
-
 use tokio::sync::Notify;
 
 struct IdentityLoader;
@@ -141,7 +140,6 @@ async fn old_timer_does_not_consume_a_newer_batch() {
             .unwrap(),
         HashMap::from([(9, 9)])
     );
-
 }
 
 #[tokio::test]
