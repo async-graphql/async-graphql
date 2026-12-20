@@ -67,7 +67,7 @@ use std::{
     collections::{HashMap, HashSet},
     hash::Hash,
     sync::{
-        Arc,
+        Arc, Mutex,
         atomic::{AtomicBool, Ordering},
     },
     time::Duration,
@@ -76,13 +76,11 @@ use std::{
 pub use cache::{CacheFactory, CacheStorage, HashMapCache, LruCache, NoCache};
 use futures_channel::oneshot;
 use futures_util::task::{Spawn, SpawnExt};
-use rustc_hash::FxBuildHasher;
+use rustc_hash::FxHashMap;
 #[cfg(feature = "tracing")]
 use tracing::{Instrument, info_span, instrument};
 
 use crate::runtime::Timer;
-
-type FxHashMap<K, V> = scc::HashMap<K, V, FxBuildHasher>;
 
 #[allow(clippy::type_complexity)]
 struct ResSender<K: Send + Sync + Hash + Eq + Clone + 'static, T: Loader<K>> {
@@ -139,7 +137,9 @@ pub trait Loader<K: Send + Sync + Hash + Eq + Clone + 'static>: Send + Sync + 's
 }
 
 struct DataLoaderInner<T> {
-    requests: FxHashMap<TypeId, Box<dyn Any + Sync + Send>>,
+    // List items contend on the same TypeId. Keep the critical sections
+    // synchronous and release the lock before awaiting or waking callers.
+    requests: Mutex<FxHashMap<TypeId, Box<dyn Any + Sync + Send>>>,
     loader: T,
 }
 
@@ -156,16 +156,19 @@ impl<T> DataLoaderInner<T> {
         match self.loader.load(&keys).await {
             Ok(values) => {
                 // update cache
-                let mut entry = self.requests.get_async(&tid).await.unwrap();
-
-                let typed_requests = entry.get_mut().downcast_mut::<Requests<K, T>>().unwrap();
-
-                let disable_cache = typed_requests.disable_cache || disable_cache;
                 if !disable_cache {
-                    for (key, value) in &values {
-                        typed_requests
-                            .cache_storage
-                            .insert(Cow::Borrowed(key), Cow::Borrowed(value));
+                    let mut requests = self.requests.lock().unwrap();
+                    let typed_requests = requests
+                        .get_mut(&tid)
+                        .unwrap()
+                        .downcast_mut::<Requests<K, T>>()
+                        .unwrap();
+                    if !typed_requests.disable_cache {
+                        for (key, value) in &values {
+                            typed_requests
+                                .cache_storage
+                                .insert(Cow::Borrowed(key), Cow::Borrowed(value));
+                        }
                     }
                 }
 
@@ -281,8 +284,12 @@ impl<T, C: CacheFactory> DataLoader<T, C> {
         T: Loader<K>,
     {
         let tid = TypeId::of::<K>();
-        let mut entry = self.inner.requests.get_async(&tid).await.unwrap();
-        let typed_requests = entry.get_mut().downcast_mut::<Requests<K, T>>().unwrap();
+        let mut requests = self.inner.requests.lock().unwrap();
+        let typed_requests = requests
+            .get_mut(&tid)
+            .unwrap()
+            .downcast_mut::<Requests<K, T>>()
+            .unwrap();
         typed_requests.disable_cache = !enable;
     }
 
@@ -314,11 +321,9 @@ impl<T, C: CacheFactory> DataLoader<T, C> {
         let tid = TypeId::of::<K>();
 
         let (action, rx) = {
-            let mut entry = self
-                .inner
-                .requests
-                .entry_async(tid)
-                .await
+            let mut requests = self.inner.requests.lock().unwrap();
+            let entry = requests
+                .entry(tid)
                 .or_insert_with(|| Box::new(Requests::<K, T>::new(&self.cache_factory)));
 
             let typed_requests = entry.downcast_mut::<Requests<K, T>>().unwrap();
@@ -392,7 +397,8 @@ impl<T, C: CacheFactory> DataLoader<T, C> {
                     timer.delay(delay).await;
 
                     let keys = {
-                        let mut entry = inner.requests.get_async(&tid).await.unwrap();
+                        let mut requests = inner.requests.lock().unwrap();
+                        let entry = requests.get_mut(&tid).unwrap();
                         let typed_requests = entry.downcast_mut::<Requests<K, T>>().unwrap();
                         typed_requests.take()
                     };
@@ -423,11 +429,9 @@ impl<T, C: CacheFactory> DataLoader<T, C> {
         T: Loader<K>,
     {
         let tid = TypeId::of::<K>();
-        let mut entry = self
-            .inner
-            .requests
-            .entry_async(tid)
-            .await
+        let mut requests = self.inner.requests.lock().unwrap();
+        let entry = requests
+            .entry(tid)
             .or_insert_with(|| Box::new(Requests::<K, T>::new(&self.cache_factory)));
 
         let typed_requests = entry.downcast_mut::<Requests<K, T>>().unwrap();
@@ -463,10 +467,9 @@ impl<T, C: CacheFactory> DataLoader<T, C> {
         T: Loader<K>,
     {
         let tid = TypeId::of::<K>();
-        let mut entry = self
-            .inner
-            .requests
-            .entry_sync(tid)
+        let mut requests = self.inner.requests.lock().unwrap();
+        let entry = requests
+            .entry(tid)
             .or_insert_with(|| Box::new(Requests::<K, T>::new(&self.cache_factory)));
 
         let typed_requests = entry.downcast_mut::<Requests<K, T>>().unwrap();
@@ -484,10 +487,9 @@ impl<T, C: CacheFactory> DataLoader<T, C> {
         T: Loader<K>,
     {
         let tid = TypeId::of::<K>();
-        let mut entry = self
-            .inner
-            .requests
-            .entry_sync(tid)
+        let mut requests = self.inner.requests.lock().unwrap();
+        let entry = requests
+            .entry(tid)
             .or_insert_with(|| Box::new(Requests::<K, T>::new(&self.cache_factory)));
 
         let typed_requests = entry.downcast_mut::<Requests<K, T>>().unwrap();
@@ -501,10 +503,11 @@ impl<T, C: CacheFactory> DataLoader<T, C> {
         T: Loader<K>,
     {
         let tid = TypeId::of::<K>();
-        match self.inner.requests.get_async(&tid).await {
+        let requests = self.inner.requests.lock().unwrap();
+        match requests.get(&tid) {
             None => HashMap::new(),
             Some(requests) => {
-                let typed_requests = requests.get().downcast_ref::<Requests<K, T>>().unwrap();
+                let typed_requests = requests.downcast_ref::<Requests<K, T>>().unwrap();
                 typed_requests
                     .cache_storage
                     .iter()
@@ -577,6 +580,33 @@ mod tests {
             .unwrap(),
             (0..100).map(Option::Some).collect::<Vec<_>>()
         );
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn concurrent_lists_share_a_loader() {
+        let loader = Arc::new(DataLoader::new(
+            MyLoader,
+            TokioSpawner::current(),
+            TokioTimer::default(),
+        ));
+        let mut tasks = tokio::task::JoinSet::new();
+        for _ in 0..32 {
+            let loader = loader.clone();
+            tasks.spawn(async move {
+                for _ in 0..10 {
+                    let keys = (0..256i32).map(|i| i % 10);
+                    let values = futures_util::future::try_join_all(
+                        keys.clone().map(|key| loader.load_one(key)),
+                    )
+                    .await
+                    .unwrap();
+                    assert!(values.into_iter().eq(keys.map(Some)));
+                }
+            });
+        }
+        tokio::time::timeout(Duration::from_secs(5), tasks.join_all())
+            .await
+            .expect("concurrent lists stalled in DataLoader");
     }
 
     #[tokio::test]
