@@ -178,10 +178,10 @@ mod tests {
       }
     </style>
 
-    <link rel="stylesheet" href="https://esm.sh/graphiql/dist/style.css" />
+    <link rel="stylesheet" href="https://esm.sh/graphiql@5.2.2/dist/style.css" />
     <link
       rel="stylesheet"
-      href="https://esm.sh/@graphiql/plugin-explorer/dist/style.css"
+      href="https://esm.sh/@graphiql/plugin-explorer@5.1.3/dist/style.css"
     />
 
     <script type="importmap">
@@ -195,10 +195,10 @@ mod tests {
 
           "graphiql": "https://esm.sh/graphiql@5.2.2?standalone&external=react,react-dom,@graphiql/react,graphql",
           "graphiql/": "https://esm.sh/graphiql@5.2.2/",
-          "@graphiql/plugin-explorer": "https://esm.sh/@graphiql/plugin-explorer?standalone&external=react,@graphiql/react,graphql",
-          "@graphiql/react": "https://esm.sh/@graphiql/react?standalone&external=react,react-dom,graphql,@graphiql/toolkit,@emotion/is-prop-valid",
+          "@graphiql/plugin-explorer": "https://esm.sh/@graphiql/plugin-explorer@5.1.3?standalone&external=react,@graphiql/react,graphql",
+          "@graphiql/react": "https://esm.sh/@graphiql/react@0.37.3?standalone&external=react,react-dom,graphql,@graphiql/toolkit,@emotion/is-prop-valid",
 
-          "@graphiql/toolkit": "https://esm.sh/@graphiql/toolkit?standalone&external=graphql",
+          "@graphiql/toolkit": "https://esm.sh/@graphiql/toolkit@0.11.3?standalone&external=graphql",
           "graphql": "https://esm.sh/graphql@16.11.0",
           "@emotion/is-prop-valid": "data:text/javascript,"
         }
@@ -296,10 +296,10 @@ mod tests {
       }
     </style>
 
-    <link rel="stylesheet" href="https://esm.sh/graphiql/dist/style.css" />
+    <link rel="stylesheet" href="https://esm.sh/graphiql@5.2.2/dist/style.css" />
     <link
       rel="stylesheet"
-      href="https://esm.sh/@graphiql/plugin-explorer/dist/style.css"
+      href="https://esm.sh/@graphiql/plugin-explorer@5.1.3/dist/style.css"
     />
 
     <script type="importmap">
@@ -313,10 +313,10 @@ mod tests {
 
           "graphiql": "https://esm.sh/graphiql@5.2.2?standalone&external=react,react-dom,@graphiql/react,graphql",
           "graphiql/": "https://esm.sh/graphiql@5.2.2/",
-          "@graphiql/plugin-explorer": "https://esm.sh/@graphiql/plugin-explorer?standalone&external=react,@graphiql/react,graphql",
-          "@graphiql/react": "https://esm.sh/@graphiql/react?standalone&external=react,react-dom,graphql,@graphiql/toolkit,@emotion/is-prop-valid",
+          "@graphiql/plugin-explorer": "https://esm.sh/@graphiql/plugin-explorer@5.1.3?standalone&external=react,@graphiql/react,graphql",
+          "@graphiql/react": "https://esm.sh/@graphiql/react@0.37.3?standalone&external=react,react-dom,graphql,@graphiql/toolkit,@emotion/is-prop-valid",
 
-          "@graphiql/toolkit": "https://esm.sh/@graphiql/toolkit?standalone&external=graphql",
+          "@graphiql/toolkit": "https://esm.sh/@graphiql/toolkit@0.11.3?standalone&external=graphql",
           "graphql": "https://esm.sh/graphql@16.11.0",
           "@emotion/is-prop-valid": "data:text/javascript,"
         }
@@ -421,10 +421,10 @@ mod tests {
       }
     </style>
 
-    <link rel="stylesheet" href="https://esm.sh/graphiql/dist/style.css" />
+    <link rel="stylesheet" href="https://esm.sh/graphiql@3.9.0/dist/style.css" />
     <link
       rel="stylesheet"
-      href="https://esm.sh/@graphiql/plugin-explorer/dist/style.css"
+      href="https://esm.sh/@graphiql/plugin-explorer@5.1.3/dist/style.css"
     />
 
     <script type="importmap">
@@ -438,10 +438,10 @@ mod tests {
 
           "graphiql": "https://esm.sh/graphiql@3.9.0?standalone&external=react,react-dom,@graphiql/react,graphql",
           "graphiql/": "https://esm.sh/graphiql@3.9.0/",
-          "@graphiql/plugin-explorer": "https://esm.sh/@graphiql/plugin-explorer?standalone&external=react,@graphiql/react,graphql",
-          "@graphiql/react": "https://esm.sh/@graphiql/react?standalone&external=react,react-dom,graphql,@graphiql/toolkit,@emotion/is-prop-valid",
+          "@graphiql/plugin-explorer": "https://esm.sh/@graphiql/plugin-explorer@5.1.3?standalone&external=react,@graphiql/react,graphql",
+          "@graphiql/react": "https://esm.sh/@graphiql/react@0.37.3?standalone&external=react,react-dom,graphql,@graphiql/toolkit,@emotion/is-prop-valid",
 
-          "@graphiql/toolkit": "https://esm.sh/@graphiql/toolkit?standalone&external=graphql",
+          "@graphiql/toolkit": "https://esm.sh/@graphiql/toolkit@0.11.3?standalone&external=graphql",
           "graphql": "https://esm.sh/graphql@16.11.0",
           "@emotion/is-prop-valid": "data:text/javascript,"
         }
