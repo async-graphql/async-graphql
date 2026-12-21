@@ -178,10 +178,10 @@ mod tests {
       }
     </style>
 
-    <link rel="stylesheet" href="https://esm.sh/graphiql/dist/style.css" />
+    <link rel="stylesheet" href="https://esm.sh/graphiql@5.2.2/dist/style.css" />
     <link
       rel="stylesheet"
-      href="https://esm.sh/@graphiql/plugin-explorer/dist/style.css"
+      href="https://esm.sh/@graphiql/plugin-explorer@5.1.3/dist/style.css"
     />
 
     <script type="importmap">
@@ -190,15 +190,14 @@ mod tests {
           "react": "https://esm.sh/react@19.1.0",
           "react/": "https://esm.sh/react@19.1.0/",
 
-          "react-dom": "https://esm.sh/react-dom@19.1.0",
-          "react-dom/": "https://esm.sh/react-dom@19.1.0/",
+          "react-dom": "https://esm.sh/react-dom@19.1.0?deps=scheduler@0.26.0",
+          "react-dom/client": "https://esm.sh/react-dom@19.1.0/client?deps=scheduler@0.26.0",
 
           "graphiql": "https://esm.sh/graphiql@5.2.2?standalone&external=react,react-dom,@graphiql/react,graphql",
-          "graphiql/": "https://esm.sh/graphiql@5.2.2/",
-          "@graphiql/plugin-explorer": "https://esm.sh/@graphiql/plugin-explorer?standalone&external=react,@graphiql/react,graphql",
-          "@graphiql/react": "https://esm.sh/@graphiql/react?standalone&external=react,react-dom,graphql,@graphiql/toolkit,@emotion/is-prop-valid",
+          "@graphiql/plugin-explorer": "https://esm.sh/@graphiql/plugin-explorer@5.1.3?standalone&external=react,@graphiql/react,graphql",
+          "@graphiql/react": "https://esm.sh/@graphiql/react@0.37.3?standalone&external=react,react-dom,graphql,@graphiql/toolkit,@emotion/is-prop-valid",
 
-          "@graphiql/toolkit": "https://esm.sh/@graphiql/toolkit?standalone&external=graphql",
+          "@graphiql/toolkit": "https://esm.sh/@graphiql/toolkit@0.11.3?standalone&external=graphql",
           "graphql": "https://esm.sh/graphql@16.11.0",
           "@emotion/is-prop-valid": "data:text/javascript,"
         }
@@ -211,7 +210,18 @@ mod tests {
       import { GraphiQL, HISTORY_PLUGIN } from 'graphiql';
       import { createGraphiQLFetcher } from '@graphiql/toolkit';
       import { explorerPlugin } from '@graphiql/plugin-explorer';
-      import 'graphiql/setup-workers/esm.sh';
+      import EditorWorker from 'https://esm.sh/monaco-editor@0.52.2/esm/vs/editor/editor.worker.js?worker&bundle';
+      import JsonWorker from 'https://esm.sh/monaco-editor@0.52.2/esm/vs/language/json/json.worker.js?worker&bundle';
+      import GraphQLWorker from 'https://esm.sh/monaco-graphql@1.9.0/esm/graphql.worker.js?worker&bundle&deps=monaco-editor@0.52.2,graphql@16.11.0';
+
+      // GraphiQL's setup-workers/esm.sh loads the latest monaco-graphql, even across major versions.
+      globalThis.MonacoEnvironment = {
+        getWorker(_, label) {
+          if (label === 'graphql') return new GraphQLWorker();
+          if (label === 'json') return new JsonWorker();
+          return new EditorWorker();
+        },
+      };
 
       const customFetch = (url, opts = {}) => {
         return fetch(url, {...opts, credentials: 'same-origin'})
@@ -296,10 +306,10 @@ mod tests {
       }
     </style>
 
-    <link rel="stylesheet" href="https://esm.sh/graphiql/dist/style.css" />
+    <link rel="stylesheet" href="https://esm.sh/graphiql@5.2.2/dist/style.css" />
     <link
       rel="stylesheet"
-      href="https://esm.sh/@graphiql/plugin-explorer/dist/style.css"
+      href="https://esm.sh/@graphiql/plugin-explorer@5.1.3/dist/style.css"
     />
 
     <script type="importmap">
@@ -308,15 +318,14 @@ mod tests {
           "react": "https://esm.sh/react@19.1.0",
           "react/": "https://esm.sh/react@19.1.0/",
 
-          "react-dom": "https://esm.sh/react-dom@19.1.0",
-          "react-dom/": "https://esm.sh/react-dom@19.1.0/",
+          "react-dom": "https://esm.sh/react-dom@19.1.0?deps=scheduler@0.26.0",
+          "react-dom/client": "https://esm.sh/react-dom@19.1.0/client?deps=scheduler@0.26.0",
 
           "graphiql": "https://esm.sh/graphiql@5.2.2?standalone&external=react,react-dom,@graphiql/react,graphql",
-          "graphiql/": "https://esm.sh/graphiql@5.2.2/",
-          "@graphiql/plugin-explorer": "https://esm.sh/@graphiql/plugin-explorer?standalone&external=react,@graphiql/react,graphql",
-          "@graphiql/react": "https://esm.sh/@graphiql/react?standalone&external=react,react-dom,graphql,@graphiql/toolkit,@emotion/is-prop-valid",
+          "@graphiql/plugin-explorer": "https://esm.sh/@graphiql/plugin-explorer@5.1.3?standalone&external=react,@graphiql/react,graphql",
+          "@graphiql/react": "https://esm.sh/@graphiql/react@0.37.3?standalone&external=react,react-dom,graphql,@graphiql/toolkit,@emotion/is-prop-valid",
 
-          "@graphiql/toolkit": "https://esm.sh/@graphiql/toolkit?standalone&external=graphql",
+          "@graphiql/toolkit": "https://esm.sh/@graphiql/toolkit@0.11.3?standalone&external=graphql",
           "graphql": "https://esm.sh/graphql@16.11.0",
           "@emotion/is-prop-valid": "data:text/javascript,"
         }
@@ -329,7 +338,18 @@ mod tests {
       import { GraphiQL, HISTORY_PLUGIN } from 'graphiql';
       import { createGraphiQLFetcher } from '@graphiql/toolkit';
       import { explorerPlugin } from '@graphiql/plugin-explorer';
-      import 'graphiql/setup-workers/esm.sh';
+      import EditorWorker from 'https://esm.sh/monaco-editor@0.52.2/esm/vs/editor/editor.worker.js?worker&bundle';
+      import JsonWorker from 'https://esm.sh/monaco-editor@0.52.2/esm/vs/language/json/json.worker.js?worker&bundle';
+      import GraphQLWorker from 'https://esm.sh/monaco-graphql@1.9.0/esm/graphql.worker.js?worker&bundle&deps=monaco-editor@0.52.2,graphql@16.11.0';
+
+      // GraphiQL's setup-workers/esm.sh loads the latest monaco-graphql, even across major versions.
+      globalThis.MonacoEnvironment = {
+        getWorker(_, label) {
+          if (label === 'graphql') return new GraphQLWorker();
+          if (label === 'json') return new JsonWorker();
+          return new EditorWorker();
+        },
+      };
 
       const customFetch = (url, opts = {}) => {
         return fetch(url, {...opts, credentials: 'same-origin'})
@@ -421,10 +441,10 @@ mod tests {
       }
     </style>
 
-    <link rel="stylesheet" href="https://esm.sh/graphiql/dist/style.css" />
+    <link rel="stylesheet" href="https://esm.sh/graphiql@3.9.0/dist/style.css" />
     <link
       rel="stylesheet"
-      href="https://esm.sh/@graphiql/plugin-explorer/dist/style.css"
+      href="https://esm.sh/@graphiql/plugin-explorer@5.1.3/dist/style.css"
     />
 
     <script type="importmap">
@@ -433,15 +453,14 @@ mod tests {
           "react": "https://esm.sh/react@19.1.0",
           "react/": "https://esm.sh/react@19.1.0/",
 
-          "react-dom": "https://esm.sh/react-dom@19.1.0",
-          "react-dom/": "https://esm.sh/react-dom@19.1.0/",
+          "react-dom": "https://esm.sh/react-dom@19.1.0?deps=scheduler@0.26.0",
+          "react-dom/client": "https://esm.sh/react-dom@19.1.0/client?deps=scheduler@0.26.0",
 
           "graphiql": "https://esm.sh/graphiql@3.9.0?standalone&external=react,react-dom,@graphiql/react,graphql",
-          "graphiql/": "https://esm.sh/graphiql@3.9.0/",
-          "@graphiql/plugin-explorer": "https://esm.sh/@graphiql/plugin-explorer?standalone&external=react,@graphiql/react,graphql",
-          "@graphiql/react": "https://esm.sh/@graphiql/react?standalone&external=react,react-dom,graphql,@graphiql/toolkit,@emotion/is-prop-valid",
+          "@graphiql/plugin-explorer": "https://esm.sh/@graphiql/plugin-explorer@5.1.3?standalone&external=react,@graphiql/react,graphql",
+          "@graphiql/react": "https://esm.sh/@graphiql/react@0.37.3?standalone&external=react,react-dom,graphql,@graphiql/toolkit,@emotion/is-prop-valid",
 
-          "@graphiql/toolkit": "https://esm.sh/@graphiql/toolkit?standalone&external=graphql",
+          "@graphiql/toolkit": "https://esm.sh/@graphiql/toolkit@0.11.3?standalone&external=graphql",
           "graphql": "https://esm.sh/graphql@16.11.0",
           "@emotion/is-prop-valid": "data:text/javascript,"
         }
@@ -454,7 +473,18 @@ mod tests {
       import { GraphiQL, HISTORY_PLUGIN } from 'graphiql';
       import { createGraphiQLFetcher } from '@graphiql/toolkit';
       import { explorerPlugin } from '@graphiql/plugin-explorer';
-      import 'graphiql/setup-workers/esm.sh';
+      import EditorWorker from 'https://esm.sh/monaco-editor@0.52.2/esm/vs/editor/editor.worker.js?worker&bundle';
+      import JsonWorker from 'https://esm.sh/monaco-editor@0.52.2/esm/vs/language/json/json.worker.js?worker&bundle';
+      import GraphQLWorker from 'https://esm.sh/monaco-graphql@1.9.0/esm/graphql.worker.js?worker&bundle&deps=monaco-editor@0.52.2,graphql@16.11.0';
+
+      // GraphiQL's setup-workers/esm.sh loads the latest monaco-graphql, even across major versions.
+      globalThis.MonacoEnvironment = {
+        getWorker(_, label) {
+          if (label === 'graphql') return new GraphQLWorker();
+          if (label === 'json') return new JsonWorker();
+          return new EditorWorker();
+        },
+      };
 
       const customFetch = (url, opts = {}) => {
         return fetch(url, {...opts, credentials: 'include'})
