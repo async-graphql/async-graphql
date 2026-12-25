@@ -29,6 +29,10 @@ impl<T: InputType + Zeroize> InputType for SecretBox<T> {
         Value::Null
     }
 
+    fn federation_fields() -> Option<String> {
+        T::federation_fields()
+    }
+
     fn as_raw_value(&self) -> Option<&Self::RawValueType> {
         self.expose_secret().as_raw_value()
     }

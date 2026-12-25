@@ -40,6 +40,10 @@ impl<T: InputType + Hash + Eq> InputType for HashSet<T> {
         Value::List(self.iter().map(InputType::to_value).collect())
     }
 
+    fn federation_fields() -> Option<String> {
+        T::federation_fields()
+    }
+
     fn as_raw_value(&self) -> Option<&Self::RawValueType> {
         Some(self)
     }
