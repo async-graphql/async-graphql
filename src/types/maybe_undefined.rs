@@ -231,6 +231,10 @@ impl<T: InputType> InputType for MaybeUndefined<T> {
         }
     }
 
+    fn federation_fields() -> Option<String> {
+        T::federation_fields()
+    }
+
     fn as_raw_value(&self) -> Option<&Self::RawValueType> {
         if let MaybeUndefined::Value(value) = self {
             value.as_raw_value()

@@ -72,6 +72,46 @@ pub async fn test_nested_key() {
     );
 }
 
+#[test]
+pub fn test_federation_fields_propagate_through_wrappers() {
+    use std::{
+        collections::{BTreeSet, HashSet, LinkedList, VecDeque},
+        sync::Arc,
+    };
+
+    #[derive(InputObject, PartialEq, Eq, PartialOrd, Ord, Hash)]
+    struct NestedKey {
+        a: i32,
+        b: i32,
+    }
+
+    #[derive(InputObject)]
+    struct OuterKey {
+        key: Vec<NestedKey>,
+    }
+
+    let expected = Some("{ a b }".to_string());
+    assert_eq!(NestedKey::federation_fields(), expected);
+    assert_eq!(Vec::<NestedKey>::federation_fields(), expected);
+    assert_eq!(Option::<NestedKey>::federation_fields(), expected);
+    assert_eq!(Box::<NestedKey>::federation_fields(), expected);
+    assert_eq!(Arc::<NestedKey>::federation_fields(), expected);
+    assert_eq!(VecDeque::<NestedKey>::federation_fields(), expected);
+    assert_eq!(LinkedList::<NestedKey>::federation_fields(), expected);
+    assert_eq!(HashSet::<NestedKey>::federation_fields(), expected);
+    assert_eq!(BTreeSet::<NestedKey>::federation_fields(), expected);
+    assert_eq!(<[NestedKey; 2]>::federation_fields(), expected);
+    assert_eq!(Box::<[NestedKey]>::federation_fields(), expected);
+    assert_eq!(Arc::<[NestedKey]>::federation_fields(), expected);
+    assert_eq!(MaybeUndefined::<NestedKey>::federation_fields(), expected);
+    assert_eq!(Vec::<Option<Box<NestedKey>>>::federation_fields(), expected);
+    assert_eq!(
+        OuterKey::federation_fields().as_deref(),
+        Some("{ key { a b } }")
+    );
+    assert_eq!(Vec::<i32>::federation_fields(), None);
+}
+
 #[tokio::test]
 pub async fn test_federation() {
     struct User {
