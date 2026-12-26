@@ -10,7 +10,7 @@ use crate::{
     Value,
     dynamic::{
         FieldValue, InputValue, ObjectAccessor, ResolverContext, Schema, SchemaError, TypeRef,
-        resolve::{collect_fields, resolve},
+        resolve::{collect_fields, resolve, unreported_error},
     },
     extensions::ResolveInfo,
     registry::{Deprecation, MetaField, MetaType, Registry},
@@ -301,10 +301,19 @@ impl Subscription {
                                         .query_env
                                         .extensions
                                         .resolve(ri, &mut resolve_fut)
-                                        .await;
+                                        .await
+                                        .map_err(|err| {
+                                            if err.path.is_empty() {
+                                                ctx_field.set_error_path(err)
+                                            } else {
+                                                err
+                                            }
+                                        });
                                     let value = match value {
                                         Err(err) if field_type.is_nullable() => {
-                                            ctx_field.add_error(err);
+                                            if let Some(err) = unreported_error(err) {
+                                                ctx_field.add_error(err);
+                                            }
                                             Ok(None)
                                         }
                                         result => result,
@@ -319,7 +328,9 @@ impl Subscription {
                                             );
                                             Response::new(Value::Object(map))
                                         }
-                                        Err(err) => Response::from_errors(vec![err]),
+                                        Err(err) => Response::from_errors(
+                                            unreported_error(err).into_iter().collect(),
+                                        ),
                                     };
                                     response.errors.extend(std::mem::take(
                                         &mut *event_env.errors().lock().unwrap(),

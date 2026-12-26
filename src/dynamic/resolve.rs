@@ -1,4 +1,4 @@
-use std::{borrow::Cow, collections::HashSet, pin::Pin};
+use std::{borrow::Cow, collections::HashSet, pin::Pin, sync::Arc};
 
 use async_graphql_derive::SimpleObject;
 use async_graphql_parser::{Positioned, types::Field};
@@ -25,6 +25,25 @@ struct Service {
 }
 
 type BoxFieldFuture<'a> = Pin<Box<dyn Future<Output = ServerResult<(Name, Value)>> + 'a + Send>>;
+
+// Only synthesized non-null errors carry this marker. Manual reports stay in
+// their queue even when an extension recovers or replaces the propagated error.
+// Keep the synthesized metadata so extension rewrites remain separate reports.
+#[derive(Debug)]
+struct AlreadyReportedNull(ServerError);
+
+pub(super) fn unreported_error(error: ServerError) -> Option<ServerError> {
+    if error
+        .source
+        .as_ref()
+        .and_then(|source| source.downcast_ref::<AlreadyReportedNull>())
+        .is_some_and(|reported| reported.0 == error)
+    {
+        None
+    } else {
+        Some(error)
+    }
+}
 
 pub(crate) async fn resolve_container(
     schema: &Schema,
@@ -306,7 +325,9 @@ fn collect_field<'a>(
                 }) {
                 Ok(value) => value.unwrap_or_default(),
                 Err(err) if field_def.ty.is_nullable() => {
-                    ctx_field.add_error(err);
+                    if let Some(err) = unreported_error(err) {
+                        ctx_field.add_error(err);
+                    }
                     Value::Null
                 }
                 Err(err) => return Err(err),
@@ -470,14 +491,30 @@ pub(crate) fn resolve<'a>(
 
             (TypeRef::NonNull(type_ref), value) => {
                 match resolve(schema, ctx, type_ref, value).await? {
-                    None | Some(Value::Null) => Err(ctx.set_error_path(
-                        Error::new("internal: non-null types require a return value")
-                            .into_server_error(ctx.item.pos),
-                    )),
+                    None | Some(Value::Null) => {
+                        let mut error = ctx.set_error_path(
+                            Error::new("internal: non-null types require a return value")
+                                .into_server_error(ctx.item.pos),
+                        );
+                        if ctx
+                            .query_env
+                            .errors()
+                            .lock()
+                            .unwrap()
+                            .iter()
+                            .any(|reported| reported.path == error.path)
+                        {
+                            error.source = Some(Arc::new(AlreadyReportedNull(error.clone())));
+                        }
+                        Err(error)
+                    }
                     value => Ok(value),
                 }
             }
 
+            (TypeRef::List(_), Some(FieldValue(FieldValueInner::Value(Value::Null)))) => {
+                Ok(Some(Value::Null))
+            }
             (TypeRef::List(type_ref), Some(FieldValue(FieldValueInner::List(values)))) => {
                 resolve_list(schema, ctx, type_ref, values).await
             }
@@ -537,14 +574,18 @@ async fn resolve_list<'a>(
                 .extensions
                 .resolve(resolve_info, &mut resolve_fut)
                 .await
-            {
-                Ok(value) => Ok(value.unwrap_or_default()),
-                Err(err) if type_ref.is_nullable() => {
-                    ctx_item.add_error(if err.path.is_empty() {
+                .map_err(|err| {
+                    if err.path.is_empty() {
                         ctx_item.set_error_path(err)
                     } else {
                         err
-                    });
+                    }
+                }) {
+                Ok(value) => Ok(value.unwrap_or_default()),
+                Err(err) if type_ref.is_nullable() => {
+                    if let Some(err) = unreported_error(err) {
+                        ctx_item.add_error(err);
+                    }
                     Ok(Value::Null)
                 }
                 Err(err) => Err(err),
@@ -562,6 +603,7 @@ async fn resolve_value(
     value: &FieldValue<'_>,
 ) -> ServerResult<Option<Value>> {
     match (field_type, &value.0) {
+        (Type::Scalar(_), FieldValueInner::Value(Value::Null)) => Ok(Some(Value::Null)),
         (Type::Scalar(scalar), FieldValueInner::Value(value)) if scalar.validate(value) => {
             Ok(Some(value.clone()))
         }
@@ -592,6 +634,7 @@ async fn resolve_value(
             .into_server_error(ctx.item.pos),
         )),
 
+        (Type::Enum(_), FieldValueInner::Value(Value::Null)) => Ok(Some(Value::Null)),
         (Type::Enum(e), FieldValueInner::Value(Value::Enum(name))) => {
             if !e.enum_values.contains_key(name.as_str()) {
                 return Err(ctx.set_error_path(

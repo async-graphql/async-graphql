@@ -6,12 +6,54 @@ use std::sync::{
 };
 
 use async_graphql::{
-    Error, ErrorExtensions, PathSegment, Value,
+    Error, ErrorExtensions, PathSegment, Pos, Value,
     dynamic::{
         Field, FieldFuture, FieldValue, Interface, InterfaceField, Object, Schema, TypeRef, Union,
     },
     value,
 };
+
+#[tokio::test]
+async fn reported_non_null_failure_does_not_add_a_second_completion_error() {
+    let query = Object::new("Query").field(Field::new(
+        "failure",
+        TypeRef::named_nn(TypeRef::STRING),
+        |ctx| {
+            let mut error = Error::new("reported failure")
+                .extend_with(|_, extensions| {
+                    extensions.set("code", "RESOLVER_FAILED");
+                })
+                .into_server_error(Pos { line: 1, column: 3 });
+            error.path = vec![PathSegment::Field("visibleFailure".into())];
+            ctx.add_error(error);
+            FieldFuture::Value(Some(FieldValue::NULL))
+        },
+    ));
+    let schema = Schema::build("Query", None, None)
+        .register(query)
+        .finish()
+        .unwrap();
+
+    let response = schema.execute("{ visibleFailure: failure }").await;
+
+    assert_eq!(response.data, Value::Null, "{response:?}");
+    // GraphQL September 2025, section 6.4.4: an already reported execution
+    // error must not produce another error when its null result propagates.
+    assert_eq!(response.errors.len(), 1, "{response:?}");
+    assert_eq!(response.errors[0].message, "reported failure");
+    assert_eq!(
+        response.errors[0].path,
+        vec![PathSegment::Field("visibleFailure".into())]
+    );
+    assert_eq!(
+        response.errors[0].locations,
+        vec![Pos { line: 1, column: 3 }]
+    );
+    assert_eq!(
+        response.errors[0].extensions.as_ref().unwrap().get("code"),
+        Some(&value!("RESOLVER_FAILED"))
+    );
+}
 
 #[tokio::test]
 async fn duplicate_object_field_completes_once_before_nullable_bubbling() {
