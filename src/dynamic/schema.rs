@@ -9,7 +9,9 @@ use crate::{
     ServerError, ServerResult, ValidationMode,
     dynamic::{
         DynamicRequest, FieldFuture, FieldValue, Object, ResolverContext, Scalar, SchemaError,
-        Subscription, TypeRef, Union, field::BoxResolverFn, resolve::resolve_container,
+        Subscription, TypeRef, Union,
+        field::BoxResolverFn,
+        resolve::{resolve_container, unreported_error},
         r#type::Type,
     },
     extensions::{ExtensionFactory, Extensions},
@@ -364,7 +366,7 @@ impl Schema {
 
         let mut resp = match res {
             Ok(value) => Response::new(value.unwrap_or_default()),
-            Err(err) => Response::from_errors(vec![err]),
+            Err(err) => Response::from_errors(unreported_error(err).into_iter().collect()),
         }
         .http_headers(std::mem::take(&mut *env.http_headers.lock().unwrap()));
 
